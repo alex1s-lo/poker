@@ -27,9 +27,13 @@ Tu crées une table privée, tu envoies le lien, et c'est parti. Pas de compte, 
 - **Historique des mains** (téléchargeable), **classement** (+/−, recaves), **statistiques** (VPIP, relance préflop,
   plus gros pot, meilleure main…).
 - 🐇 **Rabbit hunt** : quand tout le monde s'est couché, on peut voir les cartes qui seraient sorties.
+- ✌️ **Run it twice** : quand les joueurs sont à tapis avant la river, ils peuvent voter pour tirer le tableau
+  deux fois — chaque pot est partagé moitié-moitié entre les deux tableaux (moins de « bad beat » rageants).
 - **Bots** avec 4 personnalités (prudent, solide, agressif, curieux) pour compléter la table ou s'entraîner.
 - **Reconnexion automatique** : si ton téléphone perd le réseau, tu retrouves ta place et tes jetons.
-- Interface entièrement en français, pensée pour le mobile, jeu 4 couleurs optionnel, affichage en BB.
+- Interface entièrement en français, pensée pour le mobile, jeu 4 couleurs optionnel, affichage en BB,
+  **couleurs de tapis et dos de cartes** au choix, aide-mémoire du classement des mains (bouton ❓).
+- **Tables sauvegardées** : si le serveur redémarre, les tables reviennent en pause avec les tapis de chacun.
 
 **L'hôte** (celui qui crée la table) peut : lancer/mettre en pause la partie, modifier les réglages (blindes, temps,
 jeu…), ajouter des bots, ajuster un tapis, exclure quelqu'un, transmettre le rôle d'hôte, relancer une nouvelle partie.
@@ -79,7 +83,7 @@ docker build -t poker .
 ```
 
 ```bash
-docker run -d -p 3000:3000 --restart unless-stopped poker
+docker run -d -p 3000:3000 -v poker-data:/app/data --restart unless-stopped poker
 ```
 
 Fonctionne aussi tel quel sur Railway, Fly.io, un VPS… (variable `PORT` respectée). Derrière un reverse-proxy
@@ -125,6 +129,10 @@ Les tests couvrent l'évaluateur (dont une vérification statistique des fréque
 et de pots annexes, un fuzz de 3 000 mains aléatoires vérifiant la conservation des jetons, et des parties complètes
 via de vrais sockets (partie libre et tournoi jusqu'au vainqueur).
 
-Variables d'environnement : `PORT` (3000 par défaut).
+Variables d'environnement :
+
+- `PORT` — port HTTP (3000 par défaut)
+- `DATA_DIR` — dossier où les tables sont sauvegardées (`./data` par défaut ; `/app/data` dans Docker, à monter en volume)
+- `PERSIST=0` — désactive la sauvegarde des tables
 
 Licence MIT. Aucun argent réel : ce jeu est fait pour s'amuser entre amis.
