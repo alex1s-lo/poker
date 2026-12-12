@@ -45,6 +45,7 @@ let historyCache = [];
 let lastTurnAlert = null;
 let tickSecond = null;
 let layoutInfo = null;
+let dealAnim = null;
 const bubbles = new Map(); // seat -> { text, until }
 
 // =====================================================================
@@ -396,7 +397,12 @@ function renderSeats() {
   const n = seatCount();
   const res = t.results;
   const winners = new Set((res && res.winners || []).map(w => w.seat));
-  const newHand = prevState && prevState.table.handId !== t.handId && t.handId;
+  // Animation de distribution : on la poursuit même si l'état est rafraîchi pendant qu'elle se joue
+  if (t.handId && (!dealAnim || dealAnim.handId !== t.handId)) {
+    dealAnim = { handId: t.handId, start: performance.now(), fresh: !!prevState && prevState.table.handId !== t.handId };
+  }
+  const dealElapsed = dealAnim && dealAnim.fresh ? performance.now() - dealAnim.start : Infinity;
+  const newHand = dealElapsed < 1600;
   const winCards = winningCardSet();
   const meSeated = state.you.seat !== null;
 
@@ -441,7 +447,7 @@ function renderSeats() {
         let extra = '';
         if (newHand) extra += ' deal-in';
         if (c && winCards && showdown) extra += winCards.has(c) && winners.has(i) ? ' win' : (winners.has(i) ? '' : ' dim');
-        const delay = newHand ? `style="animation-delay:${(k * n + ((i - t.buttonSeat - 1 + n) % n)) * 60}ms"` : '';
+        const delay = newHand ? `style="animation-delay:${Math.round((k * n + ((i - t.buttonSeat - 1 + n) % n)) * 55 - dealElapsed)}ms"` : '';
         return cardHTML(c, extra).replace('<div ', `<div ${delay} `);
       }).join('') + '</div>';
     } else {
@@ -473,8 +479,8 @@ function renderSeats() {
     const resultInBet = resultHTML;
     resultHTML = '';
     let handName = '';
-    if (res && !res.byFold && res.hands && res.hands[i] && !winners.has(i) && p.cards) {
-      handName = `<div class="seat-handname">${esc(res.hands[i].description)}</div>`;
+    if (res && !res.byFold && res.hands && res.hands[i] && !winners.has(i) && p.cards && !isMe) {
+      handName = `<div class="seat-handname">${esc(res.hands[i].description)}${res.hands2 && res.hands2[i] ? ' / ' + esc(res.hands2[i].description) : ''}</div>`;
     }
     let eqHTML = '';
     if (t.equities && t.equities[i] !== undefined && !res) {
@@ -543,23 +549,30 @@ function chipStackHTML(amount) {
   return h + '</div>';
 }
 
-function winningCardSet() {
+/** Cartes gagnantes (toutes planches confondues, ou d'un tableau précis : 1 ou 2). */
+function winningCardSet(board) {
   const res = state.table.results;
   if (!res || res.byFold || !res.hands) return null;
   const set = new Set();
-  for (const w of res.winners) {
-    const h = res.hands[w.seat];
-    if (h) h.cards.forEach(c => set.add(c));
+  for (const pot of res.pots) {
+    const b = pot.board || 1;
+    if (board && b !== board) continue;
+    const hands = b === 2 ? res.hands2 : res.hands;
+    for (const w of pot.winners) {
+      const h = hands && hands[w.seat];
+      if (h) h.cards.forEach(c => set.add(c));
+    }
   }
   return set;
 }
 
 // ------------------------------------------------------------ board & pots
 function renderBoard() {
+  renderBoard2();
   const t = state.table;
   const el = $('#board');
   const prevBoard = prevState && prevState.table.handId === t.handId ? prevState.table.board : [];
-  const winCards = winningCardSet();
+  const winCards = winningCardSet(1);
   const key = t.board.join(',') + '|' + (winCards ? [...winCards].join(',') : '') + '|' + t.handId + '|' + (t.rabbit || []).join(',');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
@@ -587,6 +600,29 @@ function renderBoard() {
   if (newIdx > 0) {
     for (let k = 0; k < newIdx; k++) setTimeout(() => sound.play('card'), k * 120);
   }
+}
+
+function renderBoard2() {
+  const t = state.table;
+  const el = $('#board2');
+  if (!t.board2) { el.classList.add('hidden'); el.dataset.key = ''; return; }
+  el.classList.remove('hidden');
+  const prev = prevState && prevState.table.handId === t.handId && prevState.table.board2 ? prevState.table.board2 : [];
+  const winCards = winningCardSet(2);
+  const key = t.board2.join(',') + '|' + (winCards ? [...winCards].join(',') : '');
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  let html = '<span class="board-tag">2</span>';
+  let k = 0;
+  for (let i = 0; i < 5; i++) {
+    const c = t.board2[i];
+    if (!c) { html += '<div class="slot"></div>'; continue; }
+    let extra = prev.includes(c) ? '' : 'flip-in';
+    if (winCards) extra += winCards.has(c) ? ' win' : ' dim';
+    html += cardHTML(c, extra).replace('<div ', `<div style="animation-delay:${(extra.includes('flip') ? k++ : 0) * 120}ms" `);
+  }
+  el.innerHTML = html;
+  if (k) sound.play('card');
 }
 
 function renderPots() {
@@ -618,7 +654,15 @@ function renderHandMsg() {
   const t = state.table;
   const el = $('#hand-msg');
   let msg = '';
-  if (t.results) {
+  if (t.results && t.results.boards === 2) {
+    const name = seat => esc(t.seats[seat] ? t.seats[seat].name : '?');
+    const per = [1, 2].map(b => {
+      const pots = t.results.pots.filter(p => p.board === b);
+      const names = [...new Set(pots.flatMap(p => p.winners.map(w => w.seat)))].map(name);
+      return `Tableau ${b} : ${names.join(' & ')}`;
+    });
+    msg = per.join(' · ');
+  } else if (t.results) {
     const ws = t.results.winners;
     if (ws.length === 1) {
       const w = ws[0];
@@ -627,8 +671,11 @@ function renderHandMsg() {
     } else if (ws.length > 1) {
       msg = 'Pot partagé : ' + ws.map(w => `${esc(t.seats[w.seat] ? t.seats[w.seat].name : '?')} (${chips(w.amount)})`).join(', ');
     }
+  } else if (t.rit) {
+    const votes = Object.entries(t.rit.votes).map(([seat, v]) => `${esc(t.seats[seat] ? t.seats[seat].name : '?')} ${v === true ? '✅' : v === false ? '❌' : '⏳'}`);
+    msg = `🎲 Courir deux fois ? <small style="font-weight:500">${votes.join(' · ')}</small>`;
   } else if (t.runout) {
-    msg = '🔥 All-in !';
+    msg = t.runTwice ? '🎲 On court deux fois !' : '🔥 All-in !';
   }
   if (el.dataset.key !== msg) {
     el.dataset.key = msg;
@@ -731,7 +778,13 @@ function renderActions() {
   }
 
   let key, html;
-  if (!me) {
+  const myVote = t.rit && meSeat !== null && t.rit.votes[meSeat] !== undefined ? t.rit.votes[meSeat] : undefined;
+  if (myVote === null) {
+    key = 'rit' + t.handId;
+    html = `<span class="info-line" style="color:var(--gold);font-weight:700">🎲 Tout le monde est all-in. Courir deux fois ?</span>
+      <button class="btn btn-primary act-btn" data-cmd="rit-yes">Oui, 2 tableaux<small>chaque tableau = ½ pot</small></button>
+      <button class="btn act-btn" data-cmd="rit-no">Non, 1 seul</button>`;
+  } else if (!me) {
     key = 'spect' + state.room.status + state.you.eliminated;
     const canSit = canSitNow();
     html = `<span class="info-line">${state.room.status === 'running' ? (canSit ? 'Tu regardes la partie. Assieds-toi sur une place libre pour jouer.' : 'Tu regardes la fin du tournoi. Encourage les survivants dans le chat !') : ''}</span>`;
@@ -920,6 +973,8 @@ async function runCmd(cmd, data) {
     case 'rebuy': return act('rebuy');
     case 'show': return act('show');
     case 'rabbit': return act('rabbit');
+    case 'rit-yes': return act('rit', { yes: true });
+    case 'rit-no': return act('rit', { yes: false });
     case 'back': return act('sitout', { value: false });
     case 'sitout': return act('sitout', { value: true }, 'Tu passes les prochaines mains. Clique « Je reviens » pour rejouer.');
     case 'stand': return act('seat:leave');

@@ -118,6 +118,7 @@ function createServer(opts = {}) {
     socket.on('timebank', withMember((r, m) => r.useTimeBank(m)));
     socket.on('show', withMember((r, m) => r.showCards(m)));
     socket.on('rabbit', withMember((r, m) => r.rabbit(m)));
+    socket.on('rit', withMember((r, m, p) => r.ritVote(m, !!p.yes)));
     socket.on('chat', withMember((r, m, p) => r.say(m, p.text)));
     socket.on('react', withMember((r, m, p) => r.react(m, p.emoji)));
     socket.on('history', withMember((r, m) => ({ ok: true, history: r.publicHistory(m) })));
@@ -186,6 +187,9 @@ if (require.main === module) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // Filet de sécurité : une erreur inattendue ne doit pas faire tomber toutes les tables
+  process.on('uncaughtException', e => console.error('Erreur inattendue :', e));
+  process.on('unhandledRejection', e => console.error('Promesse rejetée :', e));
 }
 
 module.exports = { createServer };

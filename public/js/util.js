@@ -81,6 +81,7 @@ export function settingsFormHTML(s, opts = {}) {
     <div class="cash-only full" style="display:contents">
       <label class="field check"><input type="checkbox" name="allowRebuy" ${s.allowRebuy !== false ? 'checked' : ''}><span>Recaves autorisées (quand un joueur n'a plus de jetons)</span></label>
     </div>
+    <label class="field check"><input type="checkbox" name="runItTwice" ${s.runItTwice !== false ? 'checked' : ''}><span>Proposer de « courir deux fois » quand tout le monde est all-in (run it twice)</span></label>
     <div class="tourn-only" style="display:contents">
       <label class="field"><span>Durée des niveaux</span>
         <select name="blindLevelMinutes">${[3, 5, 8, 10, 12, 15, 20, 30].map(v => `<option value="${v}" ${v === (s.blindLevelMinutes || 10) ? 'selected' : ''}>${v} min</option>`).join('')}</select>
@@ -130,5 +131,6 @@ export function readSettingsForm(form, base = {}) {
     if (fd.has(k)) s[k] = Number(fd.get(k));
   }
   s.allowRebuy = !!form.querySelector('[name=allowRebuy]')?.checked;
+  s.runItTwice = !!form.querySelector('[name=runItTwice]')?.checked;
   return s;
 }

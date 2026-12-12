@@ -284,12 +284,57 @@ test('pot-limit : relance max = pot', () => {
   assert.equal(la.maxRaiseTo, 35);
 });
 
+test('run it twice : chaque tableau rapporte la moitié du pot', () => {
+  const t = makeTable([1000, 1000], { runItTwice: true });
+  t.buttonSeat = 1; // bouton 0 (SB), BB 1
+  // p0 : AA, p1 : KK. Tableau 1 : rien (AA gagne). Tableau 2 : un Roi sort (KK gagne).
+  t.deckProvider = rigDeck([
+    'Kh', 'Ah', // 1ère carte : p1, p0
+    'Kd', 'Ad', // 2e carte
+    '2c', '3s', '7d', '9c', // brûle + flop 1
+    '4c', 'Jh', // brûle + turn 1
+    '5c', '8s', // brûle + river 1
+    '6h', 'Ks', 'Tc', '2d', // brûle + flop 2
+    '3c', '4d', // turn 2
+    '6c', '9h', // river 2
+  ]);
+  t.startHand();
+  t.act('p0', 'allin');
+  t.act('p1', 'call');
+  assert.equal(t.hand.phase, 'rit');
+  assert.equal(t.ritVote('p0', true), true);
+  assert.equal(t.ritVote('p0', true), false); // déjà voté
+  assert.equal(t.hand.phase, 'rit');
+  t.ritVote('p1', true);
+  assert.equal(t.hand.runTwice, true);
+  runToEnd(t);
+  assert.equal(t.hand.phase, 'complete');
+  assert.deepEqual(t.hand.board2, ['Ks', 'Tc', '2d', '4d', '9h']);
+  assert.equal(t.seats[0].stack, 1000);
+  assert.equal(t.seats[1].stack, 1000);
+  assert.equal(t.hand.results.boards, 2);
+  assert.equal(t.hand.results.pots.length, 2);
+});
+
+test('run it twice refusé : un seul tableau', () => {
+  const t = makeTable([1000, 1000], { runItTwice: true });
+  t.buttonSeat = 1;
+  t.startHand();
+  t.act('p0', 'allin');
+  t.act('p1', 'call');
+  t.ritVote('p1', false);
+  assert.equal(t.hand.runTwice, false);
+  runToEnd(t);
+  assert.equal(t.hand.board2, undefined);
+  assert.equal(t.seats[0].stack + t.seats[1].stack, 2000);
+});
+
 test('fuzz : conservation des jetons sur 3000 mains aléatoires', () => {
   const rnd = () => Math.random();
   for (let g = 0; g < 60; g++) {
     const n = 2 + Math.floor(rnd() * 8);
     const stacks = Array.from({ length: n }, () => 20 + Math.floor(rnd() * 2000));
-    const t = makeTable(stacks, { ante: rnd() < 0.3 ? 2 : 0, variant: rnd() < 0.2 ? 'omaha' : 'holdem', limit: rnd() < 0.2 ? 'pl' : 'nl' });
+    const t = makeTable(stacks, { ante: rnd() < 0.3 ? 2 : 0, variant: rnd() < 0.2 ? 'omaha' : 'holdem', limit: rnd() < 0.2 ? 'pl' : 'nl', runItTwice: rnd() < 0.5 });
     let totalChips;
     for (let k = 0; k < 50 && t.canStartHand(); k++) {
       t.startHand();
@@ -297,7 +342,11 @@ test('fuzz : conservation des jetons sur 3000 mains aléatoires', () => {
       let guard = 0;
       while (t.hand.phase !== 'complete') {
         if (++guard > 500) throw new Error('main bloquée');
-        if (t.hand.phase === 'betting') {
+        if (t.hand.phase === 'rit') {
+          const ids = Object.keys(t.hand.ritVotes);
+          if (rnd() < 0.1) t.ritResolve(false);
+          else for (const id of ids) if (t.hand.phase === 'rit') t.ritVote(id, rnd() < 0.8);
+        } else if (t.hand.phase === 'betting') {
           const p = t.seats[t.hand.toAct];
           const la = t.legalActions(p.seat);
           assert.ok(la, 'actions légales');

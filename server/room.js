@@ -27,7 +27,7 @@ const DEFAULT_SETTINGS = {
   allowRebuy: true,        // partie libre : recave autorisée
   blindLevelMinutes: 10,   // tournoi
   lateRegLevels: 3,        // tournoi : inscription tardive jusqu'au niveau N
-  autoMuck: false,         // (réservé)
+  runItTwice: true,        // proposer de courir deux fois en cas d'all-in
 };
 
 // Structure des blindes de tournoi : multiplicateurs de la petite blinde initiale
@@ -67,6 +67,7 @@ function sanitizeSettings(input, base) {
   if (input.allowRebuy !== undefined) s.allowRebuy = !!input.allowRebuy;
   if (input.blindLevelMinutes !== undefined) s.blindLevelMinutes = clampInt(input.blindLevelMinutes, 1, 120, s.blindLevelMinutes);
   if (input.lateRegLevels !== undefined) s.lateRegLevels = clampInt(input.lateRegLevels, 0, 20, s.lateRegLevels);
+  if (input.runItTwice !== undefined) s.runItTwice = !!input.runItTwice;
   return s;
 }
 
@@ -472,7 +473,12 @@ class Room {
     if (t.hand && t.hand.phase !== 'complete') return;
     if (this.tournament) this.checkLevelUp();
     else Object.assign(t.config, { smallBlind: this.settings.smallBlind, bigBlind: this.settings.bigBlind, ante: this.settings.ante });
-    Object.assign(t.config, { variant: this.settings.variant, limit: this.settings.limit, dealSittingOut: this.settings.mode === 'tournament' });
+    Object.assign(t.config, {
+      variant: this.settings.variant,
+      limit: this.settings.limit,
+      dealSittingOut: this.settings.mode === 'tournament',
+      runItTwice: this.settings.runItTwice !== false,
+    });
     if (!t.canStartHand()) { this.broadcast(); return; }
     this.equities = null;
     this.handFinalized = false;
@@ -527,6 +533,15 @@ class Room {
       return { ok: true };
     }
     return { ok: false };
+  }
+
+  ritVote(m, yes) {
+    const p = this.table.playerById(m.id);
+    if (!p) return { ok: false };
+    if (!this.table.ritVote(m.id, yes)) return { ok: false, error: 'Vote impossible.' };
+    if (!yes) this.system(`${m.name} préfère un seul tableau`);
+    this.afterChange();
+    return { ok: true };
   }
 
   rabbit(m) {
@@ -611,6 +626,36 @@ class Room {
       this.clearTimer('bot');
     }
 
+    if (h.phase === 'rit') {
+      if (!this.equities) this.computeEquities();
+      if (!this.timers['rit']) {
+        const handId = h.id;
+        h.ritDeadline = Date.now() + 12000 / this.speed;
+        this.timers['rit'] = setTimeout(() => {
+          this.timers['rit'] = null;
+          const hh = this.table.hand;
+          if (!hh || hh.id !== handId || hh.phase !== 'rit') return;
+          this.table.ritResolve(false);
+          this.afterChange();
+        }, 12000 / this.speed);
+        // Les bots et les joueurs absents votent tout seuls
+        for (const p of this.table.activePlayers()) {
+          const m = this.membersById.get(p.id);
+          if (!m || m.isBot || !m.connected || p.sittingOut) {
+            const bot = m && m.isBot;
+            setTimeout(() => {
+              const hh = this.table.hand;
+              if (!hh || hh.id !== handId || hh.phase !== 'rit') return;
+              this.table.ritVote(p.id, bot ? Math.random() < 0.6 : false);
+              this.afterChange();
+            }, (bot ? 900 + Math.random() * 1500 : 300) / this.speed);
+          }
+        }
+      }
+    } else if (this.timers['rit']) {
+      this.clearTimer('rit');
+    }
+
     if (h.phase === 'street' || h.phase === 'showdown') {
       if (!this.timers['step']) {
         const delay = (h.runout ? 1700 : (h.phase === 'showdown' ? 700 : 650)) / this.speed;
@@ -637,7 +682,8 @@ class Room {
     const active = this.table.activePlayers();
     if (active.length < 2) { this.equities = null; return; }
     try {
-      const eq = handEquities(active.map(p => p.cards), h.board, { variant: this.settings.variant });
+      const board = h.runTwice && h.board.length === 5 ? (h.board2 || h.board.slice(0, h.ritBase)) : h.board;
+      const eq = handEquities(active.map(p => p.cards), board, { variant: this.settings.variant });
       this.equities = {};
       active.forEach((p, i) => { this.equities[p.seat] = Math.round(eq[i] * 1000) / 10; });
     } catch (e) {
@@ -1099,6 +1145,12 @@ class Room {
       equities: this.equities,
       runout: !!(h && h.runout && !complete),
       rabbit: h && complete && h.rabbit ? h.rabbit : null,
+      board2: h && h.board2 ? h.board2 : (h && h.runTwice ? h.board.slice(0, h.ritBase) : null),
+      runTwice: !!(h && h.runTwice),
+      rit: h && h.phase === 'rit' ? {
+        votes: Object.fromEntries(Object.entries(h.ritVotes).map(([id, v]) => [t.playerById(id) ? t.playerById(id).seat : -1, v])),
+        remaining: h.ritDeadline ? Math.max(0, h.ritDeadline - Date.now()) * this.speed : null,
+      } : null,
       canRabbit: !!(h && complete && h.results && !h.rabbit && h.board.length < 5),
       results: null,
       log: h ? h.log.slice(-40) : [],
@@ -1110,6 +1162,8 @@ class Room {
         winners: r.winners,
         pots: r.pots,
         hands: r.hands || {},
+        hands2: r.hands2 || null,
+        boards: r.boards || 1,
       };
     }
     if (this.turn && h && h.phase === 'betting') {

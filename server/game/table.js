@@ -436,7 +436,36 @@ class Table extends EventEmitter {
       }
     }
     h.phase = h.street === 'river' ? 'showdown' : 'street';
+    // "Run it twice" : proposé quand tout le monde est all-in avant la river
+    if (h.runout && h.phase === 'street' && this.config.runItTwice && !h.ritDecided && h.board.length < 5) {
+      h.phase = 'rit';
+      h.ritBase = h.board.length;
+      h.ritVotes = {};
+      for (const p of this.activePlayers()) h.ritVotes[p.id] = null;
+      this.log('Tout le monde est all-in : vote pour courir deux fois…');
+      this.emit('ritOffer', {});
+    }
     this.emit('roundEnd', { street: h.street });
+  }
+
+  /** Vote d'un joueur pour courir deux fois. */
+  ritVote(id, yes) {
+    const h = this.hand;
+    if (!h || h.phase !== 'rit' || !(id in h.ritVotes) || h.ritVotes[id] !== null) return false;
+    h.ritVotes[id] = !!yes;
+    if (!yes) this.ritResolve(false);
+    else if (this.activePlayers().every(p => h.ritVotes[p.id] === true)) this.ritResolve(true);
+    return true;
+  }
+
+  ritResolve(value) {
+    const h = this.hand;
+    if (!h || h.phase !== 'rit') return;
+    h.runTwice = !!value;
+    h.ritDecided = true;
+    h.phase = 'street';
+    this.log(value ? '🎲 On court deux fois !' : 'Un seul tableau.');
+    this.emit('ritResult', { value: h.runTwice });
   }
 
   /** Avance d'une étape (rue suivante ou abattage). */
@@ -449,6 +478,21 @@ class Table extends EventEmitter {
 
   dealNextStreet() {
     const h = this.hand;
+    if (h.runTwice && h.board.length === 5) {
+      // Deuxième tableau
+      if (!h.board2) h.board2 = h.board.slice(0, h.ritBase);
+      const len = h.board2.length;
+      const street = len === 0 ? 'flop' : len === 3 ? 'turn' : 'river';
+      h.deck.pop();
+      const n = len === 0 ? 3 : 1;
+      const cards = [];
+      for (let i = 0; i < n; i++) cards.push(h.deck.pop());
+      h.board2.push(...cards);
+      this.log(`Tableau 2 — ${STREET_FR[street]} : [${h.board2.join(' ')}]`);
+      this.emit('street', { street, cards, board: 2 });
+      h.phase = h.board2.length === 5 ? 'showdown' : 'street';
+      return;
+    }
     const idx = STREETS.indexOf(h.street);
     const street = STREETS[idx + 1];
     h.street = street;
@@ -459,11 +503,11 @@ class Table extends EventEmitter {
     for (let i = 0; i < n; i++) cards.push(h.deck.pop());
     h.board.push(...cards);
     for (const p of this.inHandPlayers()) if (!p.folded && !p.allIn) p.lastAction = null;
-    this.log(`${STREET_FR[street]} : [${h.board.join(' ')}]`);
+    this.log(`${h.runTwice ? 'Tableau 1 — ' : ''}${STREET_FR[street]} : [${h.board.join(' ')}]`);
     this.emit('street', { street, cards });
 
     if (h.runout) {
-      h.phase = street === 'river' ? 'showdown' : 'street';
+      h.phase = street === 'river' && !h.runTwice ? 'showdown' : 'street';
       return;
     }
     const first = this.nextToAct(h.buttonSeat);
@@ -530,11 +574,14 @@ class Table extends EventEmitter {
   showdown() {
     const h = this.hand;
     const active = this.activePlayers();
-    const evals = {};
-    for (const p of active) {
-      evals[p.seat] = evaluateHand(this.config.variant, p.cards, h.board);
-      p.showCards = true;
-    }
+    const boards = h.board2 ? [h.board, h.board2] : [h.board];
+    const evalsB = boards.map(board => {
+      const ev = {};
+      for (const p of active) ev[p.seat] = evaluateHand(this.config.variant, p.cards, board);
+      return ev;
+    });
+    const evals = evalsB[0];
+    for (const p of active) p.showCards = true;
     // Ordre d'abattage : dernier agresseur d'abord, sinon premier après le bouton
     const startSeat = h.lastAggressor !== null && this.seats[h.lastAggressor] && !this.seats[h.lastAggressor].folded
       ? h.lastAggressor : null;
@@ -542,54 +589,65 @@ class Table extends EventEmitter {
       ? [this.seats[startSeat], ...this.orderFrom(startSeat, p => p.inHand && !p.folded && p.seat !== startSeat)]
       : this.orderFrom(h.buttonSeat, p => p.inHand && !p.folded);
     for (const p of showOrder) {
-      this.log(`${p.name} montre [${p.cards.join(' ')}] : ${evals[p.seat].description}`);
+      const d = boards.length === 2 ? `${evalsB[0][p.seat].description} / ${evalsB[1][p.seat].description}` : evals[p.seat].description;
+      this.log(`${p.name} montre [${p.cards.join(' ')}] : ${d}`);
     }
 
     const pots = this.computePots(false);
     const resultPots = [];
     const winTotals = {};
-    for (const pot of pots) {
+    const winDesc = {};
+    pots.forEach((pot, potIdx) => {
       const contenders = pot.eligible.map(s => this.seats[s]).filter(p => p && !p.folded);
-      if (!contenders.length) continue;
-      let best = -1;
-      for (const p of contenders) best = Math.max(best, evals[p.seat].score);
-      const winners = contenders.filter(p => evals[p.seat].score === best);
-      // Jeton impair : au premier gagnant à gauche du bouton
-      const ordered = this.orderFrom(h.buttonSeat, p => winners.includes(p));
-      const share = Math.floor(pot.amount / winners.length);
-      let rest = pot.amount - share * winners.length;
-      const potWinners = [];
-      for (const w of ordered) {
-        const amt = share + (rest > 0 ? 1 : 0);
-        if (rest > 0) rest--;
-        w.stack += amt;
-        winTotals[w.seat] = (winTotals[w.seat] || 0) + amt;
-        potWinners.push({ seat: w.seat, id: w.id, amount: amt });
-      }
-      resultPots.push({ amount: pot.amount, winners: potWinners, description: evals[ordered[0].seat].description });
-      const label = resultPots.length === 1 ? 'le pot principal' : `le pot annexe n°${resultPots.length - 1}`;
-      if (ordered.length > 1) {
-        this.log(`${ordered.map(w => w.name).join(' et ')} se partagent ${label} (${pot.amount})`);
-      } else {
-        this.log(`${ordered[0].name} remporte ${label} (${pot.amount}) avec ${evals[ordered[0].seat].description}`);
-      }
-    }
+      if (!contenders.length) return;
+      const parts = boards.length === 2 ? [Math.ceil(pot.amount / 2), Math.floor(pot.amount / 2)] : [pot.amount];
+      parts.forEach((amount, b) => {
+        const ev = evalsB[b];
+        let best = -1;
+        for (const p of contenders) best = Math.max(best, ev[p.seat].score);
+        const winners = contenders.filter(p => ev[p.seat].score === best);
+        // Jeton impair : au premier gagnant à gauche du bouton
+        const ordered = this.orderFrom(h.buttonSeat, p => winners.includes(p));
+        const share = Math.floor(amount / winners.length);
+        let rest = amount - share * winners.length;
+        const potWinners = [];
+        for (const w of ordered) {
+          const amt = share + (rest > 0 ? 1 : 0);
+          if (rest > 0) rest--;
+          w.stack += amt;
+          winTotals[w.seat] = (winTotals[w.seat] || 0) + amt;
+          if (!winDesc[w.seat]) winDesc[w.seat] = ev[w.seat].description;
+          potWinners.push({ seat: w.seat, id: w.id, amount: amt });
+        }
+        resultPots.push({ amount, winners: potWinners, description: ev[ordered[0].seat].description, board: b + 1, pot: potIdx });
+        let label = potIdx === 0 ? 'le pot principal' : `le pot annexe n°${potIdx}`;
+        if (boards.length === 2) label += ` (tableau ${b + 1})`;
+        if (ordered.length > 1) {
+          this.log(`${ordered.map(w => w.name).join(' et ')} se partagent ${label} (${amount})`);
+        } else {
+          this.log(`${ordered[0].name} remporte ${label} (${amount}) avec ${ev[ordered[0].seat].description}`);
+        }
+      });
+    });
     for (const p of this.players()) p.bet = 0;
 
+    const handInfo = ev => Object.fromEntries(active.map(p => [p.seat, {
+      description: ev[p.seat].description,
+      name: ev[p.seat].name,
+      cards: ev[p.seat].cards,
+      category: ev[p.seat].category,
+    }]));
     h.toAct = null;
     h.phase = 'complete';
     h.results = {
       byFold: false,
+      boards: boards.length,
       pots: resultPots,
-      hands: Object.fromEntries(active.map(p => [p.seat, {
-        description: evals[p.seat].description,
-        name: evals[p.seat].name,
-        cards: evals[p.seat].cards,
-        category: evals[p.seat].category,
-      }])),
+      hands: handInfo(evalsB[0]),
+      hands2: boards.length === 2 ? handInfo(evalsB[1]) : null,
       winners: Object.entries(winTotals).map(([seat, amount]) => {
         const p = this.seats[seat];
-        return { seat: Number(seat), id: p.id, name: p.name, amount, description: evals[seat].description };
+        return { seat: Number(seat), id: p.id, name: p.name, amount, description: winDesc[seat] };
       }),
     };
     this.finalize();
