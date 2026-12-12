@@ -165,6 +165,21 @@ function initHome() {
     if (await joinRoom(r.roomId)) setTimeout(() => openInvite(true), 400);
   });
 
+  $('#btn-practice').addEventListener('click', async () => {
+    if (!requireName()) return;
+    const btn = $('#btn-practice');
+    btn.disabled = true;
+    try {
+      const settings = Object.assign({}, PRESETS.classic, { name: `Entraînement de ${profile.name}`, maxSeats: 6 });
+      const r = await emit('room:create', { settings });
+      if (!r.ok) return toast(r.error || 'Erreur', true);
+      if (!(await joinRoom(r.roomId))) return;
+      await emit('seat:take', { seat: 0 });
+      for (let i = 0; i < 5; i++) await emit('host:addBot');
+      await emit('host:start');
+    } finally { btn.disabled = false; }
+  });
+
   const code = $('#join-code');
   code.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
   code.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btn-join').click(); });

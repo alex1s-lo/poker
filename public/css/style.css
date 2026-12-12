@@ -819,3 +819,8 @@ body.back-gold { --back1: #d8b45a; --back2: #8a6a1f; }
   .rp-board .card .cr { font-size: 1.5em; }
   .rp-board .card .cbig { font-size: 2.2em; }
 }
+
+.practice { margin: 14px 0 4px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px dashed rgba(255,255,255,.12); }
+.practice h3 { margin: 0 0 4px !important; }
+.practice p { margin: 0 0 10px; font-size: .85rem; }
+.practice .btn { width: 100%; }
