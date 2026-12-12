@@ -115,6 +115,7 @@ function createServer(opts = {}) {
     socket.on('action', withMember((r, m, p) => r.action(m, String(p.type), p.amount)));
     socket.on('timebank', withMember((r, m) => r.useTimeBank(m)));
     socket.on('show', withMember((r, m) => r.showCards(m)));
+    socket.on('rabbit', withMember((r, m) => r.rabbit(m)));
     socket.on('chat', withMember((r, m, p) => r.say(m, p.text)));
     socket.on('react', withMember((r, m, p) => r.react(m, p.emoji)));
     socket.on('history', withMember((r) => ({ ok: true, history: r.publicHistory() })));
@@ -160,7 +161,7 @@ function createServer(opts = {}) {
 }
 
 if (require.main === module) {
-  const { server } = createServer();
+  const { server } = createServer({ speed: Number(process.env.SPEED) || 1 });
   server.listen(PORT, () => {
     console.log(`♠ Poker entre potes lancé sur http://localhost:${PORT}`);
   });

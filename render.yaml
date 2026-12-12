@@ -1,0 +1,10 @@
+# Déploiement en un clic sur Render.com (offre gratuite)
+services:
+  - type: web
+    name: poker-entre-potes
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /health
+    autoDeploy: true

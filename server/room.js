@@ -462,7 +462,7 @@ class Room {
     if (t.hand && t.hand.phase !== 'complete') return;
     if (this.tournament) this.checkLevelUp();
     else Object.assign(t.config, { smallBlind: this.settings.smallBlind, bigBlind: this.settings.bigBlind, ante: this.settings.ante });
-    Object.assign(t.config, { variant: this.settings.variant, limit: this.settings.limit });
+    Object.assign(t.config, { variant: this.settings.variant, limit: this.settings.limit, dealSittingOut: this.settings.mode === 'tournament' });
     if (!t.canStartHand()) { this.broadcast(); return; }
     this.equities = null;
     this.handFinalized = false;
@@ -516,6 +516,19 @@ class Room {
       return { ok: true };
     }
     return { ok: false };
+  }
+
+  rabbit(m) {
+    const h = this.table.hand;
+    if (!h || h.phase !== 'complete' || h.rabbit) return { ok: false };
+    const cards = this.table.rabbitCards();
+    if (!cards) return { ok: false };
+    this.system(`🐇 ${m.name} veut voir la suite…`);
+    const last = this.history[this.history.length - 1];
+    if (last && last.id === h.id) last.log = h.log.slice();
+    this.fx({ kind: 'rabbit' });
+    this.broadcast();
+    return { ok: true };
   }
 
   // ------------------------------------------------------------ minuteurs & flux
@@ -772,6 +785,10 @@ class Room {
     for (const p of t.players()) {
       const m = this.membersById.get(p.id);
       if (m && !m.isBot && !m.connected && Date.now() - (m.lastSeen || 0) > 60000) p.sittingOut = true;
+    }
+    if (!t.canStartHand() || this.paused) {
+      // personne pour jouer : on nettoie la table (la dernière main reste dans l'historique)
+      if (t.hand && t.hand.phase === 'complete') t.hand = null;
     }
     this.maybeStartHand();
     this.broadcast();
@@ -1040,6 +1057,8 @@ class Room {
       handBlinds: h ? { sb: h.smallBlind, bb: h.bigBlind, ante: h.ante } : null,
       equities: this.equities,
       runout: !!(h && h.runout && !complete),
+      rabbit: h && complete && h.rabbit ? h.rabbit : null,
+      canRabbit: !!(h && complete && h.results && !h.rabbit && h.board.length < 5),
       results: null,
       log: h ? h.log.slice(-40) : [],
     };

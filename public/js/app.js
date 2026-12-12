@@ -299,7 +299,7 @@ function renderLevelBox() {
   box.classList.remove('hidden');
   const b = state.table.blinds;
   const left = tr.remaining - (performance.now() - stateAt) * (state.room.paused ? 0 : 1);
-  box.innerHTML = `Niv. <b>${tr.level}</b> · ${fmt(b.sb)}/${fmt(b.bb)} · ⏱ <b>${mmss(left)}</b> <span class="muted">→ ${fmt(tr.next.sb)}/${fmt(tr.next.bb)}</span>`;
+  box.innerHTML = `Niv. <b>${tr.level}</b> · ${fmt(b.sb)}/${fmt(b.bb)} · ⏱ <b>${mmss(left)}</b> <span class="muted lvl-next">→ ${fmt(tr.next.sb)}/${fmt(tr.next.bb)}</span>`;
 }
 
 // ------------------------------------------------------------ placement
@@ -344,7 +344,7 @@ function seatPos(seat) {
   let y = cy + ry * Math.sin(ang);
   // le siège doit rester entièrement visible
   const halfW = (portrait ? 5.9 : 6.6) * L.em / L.w * 100;
-  const halfH = 4.2 * L.em / L.h * 100;
+  const halfH = (v === 0 ? 5.4 : 4.4) * L.em / L.h * 100;
   x = Math.max(halfW, Math.min(100 - halfW, x));
   y = Math.max(halfH + 2, Math.min(100 - halfH, y));
   // mise : entre le siège et le centre
@@ -394,11 +394,11 @@ function renderSeats() {
     const p = t.seats[i];
 
     if (!p) {
-      const key = 'empty:' + (meSeated ? 0 : 1) + state.room.status;
+      const key = 'empty:' + (meSeated ? 0 : 1) + state.room.status + canSitNow();
       el.className = 'seat empty';
       if (el.dataset.key !== key) {
         el.dataset.key = key;
-        el.innerHTML = meSeated || (state.room.settings.mode === 'tournament' && state.you.eliminated && state.room.status === 'running')
+        el.innerHTML = meSeated || !canSitNow()
           ? ''
           : `<button class="sit-btn" data-sit="${i}">S'asseoir</button>`;
       }
@@ -434,7 +434,7 @@ function renderSeats() {
     }
 
     const tags = [];
-    if (p.isHost) tags.push('<span class="tag host">Hôte</span>');
+    if (p.isHost && !isMe) tags.push('<span class="tag host">Hôte</span>');
     if (p.isBot) tags.push('<span class="tag bot">Bot</span>');
     if (!p.connected) tags.push('<span class="tag away">Déco</span>');
     else if (p.sittingOut && !p.busted) tags.push('<span class="tag off">Absent</span>');
@@ -455,6 +455,8 @@ function renderSeats() {
       const w = res.winners.find(x => x.seat === i);
       resultHTML = `<div class="seat-result">+${chips(w.amount)}${w.description ? `<small>${esc(w.description)}</small>` : ''}</div>`;
     }
+    const resultInBet = resultHTML;
+    resultHTML = '';
     let handName = '';
     if (res && !res.byFold && res.hands && res.hands[i] && !winners.has(i) && p.cards) {
       handName = `<div class="seat-handname">${esc(res.hands[i].description)}</div>`;
@@ -483,8 +485,15 @@ function renderSeats() {
         ${resultHTML}${handName}${eqHTML}${bubbleHTML}`;
     }
 
-    // Mise devant le joueur
-    if (p.bet > 0 && !res) {
+    // Mise devant le joueur (ou gain en fin de main)
+    if (resultInBet) {
+      betEl.classList.remove('hidden');
+      betEl.classList.add('is-result');
+      betEl.style.left = pos.bx + '%';
+      betEl.style.top = pos.by + '%';
+      if (betEl.dataset.key !== resultInBet) { betEl.dataset.key = resultInBet; betEl.innerHTML = resultInBet; }
+    } else if (p.bet > 0 && !res) {
+      betEl.classList.remove('is-result');
       betEl.classList.remove('hidden');
       betEl.style.left = pos.bx + '%';
       betEl.style.top = pos.by + '%';
@@ -498,6 +507,12 @@ function renderSeats() {
       betEl.dataset.key = '';
     }
   }
+}
+
+function canSitNow() {
+  const r = state.room;
+  if (r.settings.mode !== 'tournament' || r.status !== 'running') return true;
+  return !state.you.eliminated && !!(r.tournament && r.tournament.lateReg);
 }
 
 function chipsMode() { return prefs.showBB ? 'bb' : 'c'; }
@@ -530,14 +545,21 @@ function renderBoard() {
   const el = $('#board');
   const prevBoard = prevState && prevState.table.handId === t.handId ? prevState.table.board : [];
   const winCards = winningCardSet();
-  const key = t.board.join(',') + '|' + (winCards ? [...winCards].join(',') : '') + '|' + t.handId;
+  const key = t.board.join(',') + '|' + (winCards ? [...winCards].join(',') : '') + '|' + t.handId + '|' + (t.rabbit || []).join(',');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   let html = '';
   let newIdx = 0;
+  const rabbit = t.rabbit || [];
   for (let i = 0; i < 5; i++) {
     const c = t.board[i];
-    if (!c) { html += '<div class="slot"></div>'; continue; }
+    if (!c) {
+      const rc = rabbit[i - t.board.length];
+      if (rc) {
+        html += cardHTML(rc, 'rabbit flip-in').replace('<div ', `<div style="animation-delay:${(i - t.board.length) * 150}ms" `);
+      } else html += '<div class="slot"></div>';
+      continue;
+    }
     let extra = '';
     if (!prevBoard.includes(c) && el.dataset.rendered !== t.handId + ':' + c) {
       extra = 'flip-in';
@@ -695,8 +717,9 @@ function renderActions() {
 
   let key, html;
   if (!me) {
-    key = 'spect' + state.room.status;
-    html = `<span class="info-line">${state.room.status === 'running' ? 'Tu regardes la partie. Assieds-toi sur une place libre pour jouer.' : ''}</span>`;
+    key = 'spect' + state.room.status + state.you.eliminated;
+    const canSit = canSitNow();
+    html = `<span class="info-line">${state.room.status === 'running' ? (canSit ? 'Tu regardes la partie. Assieds-toi sur une place libre pour jouer.' : 'Tu regardes la fin du tournoi. Encourage les survivants dans le chat !') : ''}</span>`;
   } else if (legal) {
     key = 'legal' + JSON.stringify(legal) + t.handId + t.street + chipsMode();
     html = legalActionsHTML(legal, me);
@@ -717,6 +740,9 @@ function renderActions() {
         return `<label class="${on ? 'on' : ''}"><input type="checkbox" data-pre="${v}" data-amt="${toCall}" ${on ? 'checked' : ''}>${l}</label>`;
       }).join('') + '</div>');
     }
+    if (t.canRabbit && t.results && t.results.byFold) {
+      parts.push('<button class="btn btn-small" data-cmd="rabbit" title="Voir les cartes qui seraient sorties">🐇 Et si…</button>');
+    }
     if (t.results && me.inHand && me.cards && !t.seats[meSeat].shown && (t.results.byFold || me.folded)) {
       parts.push('<button class="btn btn-small" data-cmd="show">👀 Montrer mes cartes</button>');
     }
@@ -734,6 +760,7 @@ function renderActions() {
   }
   if (actionsKey !== key) {
     actionsKey = key;
+    el.classList.remove('raise-open');
     el.innerHTML = html;
     if (legal) bindRaise(legal);
   }
@@ -813,6 +840,8 @@ function bindRaise(la) {
   setV(la.minRaiseTo);
 }
 
+function isNarrow() { return window.matchMedia('(max-width: 760px)').matches; }
+
 function sendAction(cmd) {
   const la = state && state.legal;
   if (!la) return;
@@ -842,6 +871,12 @@ document.addEventListener('click', e => {
   if (sit) { act('seat:take', { seat: Number(sit.dataset.sit) }); return; }
   const a = e.target.closest('[data-act]');
   if (a) {
+    // Sur mobile : le 1er appui sur « Relancer » ouvre le panneau de mise
+    const acts = $('#actions');
+    if (a.dataset.act === 'raise' && $('.raise-box', acts) && isNarrow() && !acts.classList.contains('raise-open')) {
+      acts.classList.add('raise-open');
+      return;
+    }
     sound.play('pop');
     sendAction({ type: a.dataset.act, amount: a.dataset.amount ? Number(a.dataset.amount) : undefined });
     return;
@@ -869,6 +904,7 @@ async function runCmd(cmd, data) {
     case 'reset': return act('host:reset');
     case 'rebuy': return act('rebuy');
     case 'show': return act('show');
+    case 'rabbit': return act('rabbit');
     case 'back': return act('sitout', { value: false });
     case 'sitout': return act('sitout', { value: true }, 'Tu passes les prochaines mains. Clique « Je reviens » pour rejouer.');
     case 'stand': return act('seat:leave');
@@ -890,6 +926,7 @@ async function runCmd(cmd, data) {
       return;
     }
     case 'settings': return openHostSettings();
+    case 'prefs': return openPrefs();
     case 'pause': return act('host:pause', { value: !state.room.paused });
     default:
   }
@@ -950,6 +987,7 @@ function onFx(e) {
     case 'bust': toast(`💀 ${e.name} est éliminé(e) (${e.place}e)`); break;
     case 'tournamentEnd': setTimeout(() => { sound.play('bigwin'); confetti(); banner('🏆 ' + e.winner); }, 600); break;
     case 'show': sound.play('card'); break;
+    case 'rabbit': sound.play('pop'); break;
     default:
   }
 }
@@ -1303,6 +1341,7 @@ function renderPlayers() {
   };
   html += `<div class="section-title">À table (${seated.length}/${state.table.maxSeats})</div>` + seated.map(row).join('');
   if (others.length) html += `<div class="section-title">Spectateurs (${others.length})</div>` + others.map(row).join('');
+  html += `<div class="row" style="margin-top:10px"><button class="btn btn-small" data-cmd="prefs">🎨 Mes préférences</button> <button class="btn btn-small" data-cmd="invite">🔗 Lien d'invitation</button></div>`;
   html += `<div class="section-title">Raccourcis clavier</div>
     <div class="help-keys"><kbd>F</kbd> se coucher · <kbd>C</kbd>/<kbd>Espace</kbd> check/suivre · <kbd>R</kbd> miser/relancer · <kbd>↑</kbd><kbd>↓</kbd> ajuster la mise · <kbd>Entrée</kbd> chat</div>`;
   if (el.dataset.key !== html) { el.dataset.key = html; el.innerHTML = html; }

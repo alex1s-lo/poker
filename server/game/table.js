@@ -110,7 +110,8 @@ class Table extends EventEmitter {
 
   /** Joueurs éligibles pour la prochaine main. */
   eligiblePlayers() {
-    return this.players().filter(p => p.stack > 0 && !p.sittingOut && !p.leaving);
+    // En tournoi, les joueurs absents restent servis (ils paient les blindes et se couchent automatiquement)
+    return this.players().filter(p => p.stack > 0 && (!p.sittingOut || this.config.dealSittingOut) && !p.leaving);
   }
 
   canStartHand() {
@@ -601,6 +602,25 @@ class Table extends EventEmitter {
       if (p.inHand && p.stack === 0) p.allIn = true;
     }
     this.emit('handEnd', h.results);
+  }
+
+  /** "Rabbit hunt" : les cartes qui seraient sorties si la main avait continué. */
+  rabbitCards() {
+    const h = this.hand;
+    if (!h || h.phase !== 'complete' || h.board.length >= 5) return null;
+    if (h.rabbit) return h.rabbit;
+    const deck = h.deck.slice();
+    const out = [];
+    let n = h.board.length;
+    while (n < 5) {
+      deck.pop(); // carte brûlée
+      const k = n === 0 ? 3 : 1;
+      for (let i = 0; i < k; i++) out.push(deck.pop());
+      n += k;
+    }
+    h.rabbit = out;
+    this.log(`🐇 Rabbit hunt : [${out.join(' ')}]`);
+    return out;
   }
 
   /** Un joueur choisit de montrer ses cartes après la main. */
