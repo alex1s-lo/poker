@@ -17,8 +17,18 @@ const profile = {
   name: LS.get('name', ''),
   avatar: LS.get('avatar', AVATARS[Math.floor(Math.random() * AVATARS.length)]),
 };
-const prefs = Object.assign({ fourColor: false, showBB: false, autoMuckHint: true }, LS.get('prefs', {}));
-document.body.classList.toggle('four-color', !!prefs.fourColor);
+const prefs = Object.assign({ fourColor: false, showBB: false, felt: 'green', back: 'red' }, LS.get('prefs', {}));
+function applyTheme() {
+  const b = document.body;
+  b.classList.toggle('four-color', !!prefs.fourColor);
+  [...b.classList].filter(c => c.startsWith('felt-') || c.startsWith('back-')).forEach(c => b.classList.remove(c));
+  if (prefs.felt && prefs.felt !== 'green') b.classList.add('felt-' + prefs.felt);
+  if (prefs.back && prefs.back !== 'red') b.classList.add('back-' + prefs.back);
+}
+applyTheme();
+
+const FELTS = [['green', '#17784a'], ['blue', '#1c5d93'], ['red', '#8c2523'], ['purple', '#5a2f8c'], ['black', '#24282c']];
+const BACKS = [['red', '#b8323f'], ['blue', '#2f6fd1'], ['green', '#2a9d5c'], ['black', '#333'], ['gold', '#d8b45a']];
 
 // =====================================================================
 // État client
@@ -164,6 +174,7 @@ function initHome() {
     joinRoom(id);
   });
   renderRecent();
+  $('#btn-home-rules').addEventListener('click', openRankings);
 }
 
 function renderCreateForm() {
@@ -931,6 +942,7 @@ async function runCmd(cmd, data) {
     }
     case 'settings': return openHostSettings();
     case 'prefs': return openPrefs();
+    case 'rankings': return openRankings();
     case 'pause': return act('host:pause', { value: !state.room.paused });
     default:
   }
@@ -1345,7 +1357,7 @@ function renderPlayers() {
   };
   html += `<div class="section-title">À table (${seated.length}/${state.table.maxSeats})</div>` + seated.map(row).join('');
   if (others.length) html += `<div class="section-title">Spectateurs (${others.length})</div>` + others.map(row).join('');
-  html += `<div class="row" style="margin-top:10px"><button class="btn btn-small" data-cmd="prefs">🎨 Mes préférences</button> <button class="btn btn-small" data-cmd="invite">🔗 Lien d'invitation</button></div>`;
+  html += `<div class="row" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-small" data-cmd="prefs">🎨 Mes préférences</button><button class="btn btn-small" data-cmd="rankings">🃏 Classement des mains</button><button class="btn btn-small" data-cmd="invite">🔗 Lien d'invitation</button></div>`;
   html += `<div class="section-title">Raccourcis clavier</div>
     <div class="help-keys"><kbd>F</kbd> se coucher · <kbd>C</kbd>/<kbd>Espace</kbd> check/suivre · <kbd>R</kbd> miser/relancer · <kbd>↑</kbd><kbd>↓</kbd> ajuster la mise · <kbd>Entrée</kbd> chat</div>`;
   if (el.dataset.key !== html) { el.dataset.key = html; el.innerHTML = html; }
@@ -1425,18 +1437,51 @@ function openPrefs() {
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-sound" ${sound.isEnabled() ? 'checked' : ''}><span>Effets sonores</span></label>
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-4c" ${prefs.fourColor ? 'checked' : ''}><span>Jeu 4 couleurs (♦ bleu, ♣ vert)</span></label>
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-bb" ${prefs.showBB ? 'checked' : ''}><span>Afficher les montants en grosses blindes (BB)</span></label>
+    <div class="field"><span>Couleur du tapis</span><div class="swatches" id="pf-felt">${FELTS.map(([k, c]) => `<div class="swatch ${prefs.felt === k ? 'active' : ''}" data-v="${k}" style="background:${c}"></div>`).join('')}</div></div>
+    <div class="field"><span>Dos des cartes</span><div class="swatches" id="pf-back">${BACKS.map(([k, c]) => `<div class="swatch ${prefs.back === k ? 'active' : ''}" data-v="${k}" style="background:repeating-linear-gradient(45deg, rgba(255,255,255,.15) 0 4px, transparent 4px 8px), ${c}"></div>`).join('')}</div></div>
     <div class="field"><span>Mon avatar</span><div class="avatar-picker" id="pf-av"></div></div>
     <div class="section-title">Raccourcis clavier</div>
     <div class="help-keys"><kbd>F</kbd> se coucher · <kbd>C</kbd> ou <kbd>Espace</kbd> check/suivre · <kbd>R</kbd> miser/relancer · <kbd>↑</kbd><kbd>↓</kbd> ajuster la mise (<kbd>Maj</kbd> = ×10) · <kbd>Entrée</kbd> écrire dans le chat</div>
     <div class="modal-actions"><button class="btn btn-primary" id="pf-ok">OK</button></div>`, box => {
     $('#pf-sound', box).onchange = e => { sound.setEnabled(e.target.checked); renderTopbar(); };
-    $('#pf-4c', box).onchange = e => { prefs.fourColor = e.target.checked; LS.set('prefs', prefs); document.body.classList.toggle('four-color', prefs.fourColor); };
+    $('#pf-4c', box).onchange = e => { prefs.fourColor = e.target.checked; LS.set('prefs', prefs); applyTheme(); };
+    const bindSw = (id, key) => $(id, box).addEventListener('click', e => {
+      const sw = e.target.closest('.swatch'); if (!sw) return;
+      prefs[key] = sw.dataset.v; LS.set('prefs', prefs); applyTheme();
+      $$('.swatch', $(id, box)).forEach(x => x.classList.toggle('active', x === sw));
+    });
+    bindSw('#pf-felt', 'felt'); bindSw('#pf-back', 'back');
     $('#pf-bb', box).onchange = e => { prefs.showBB = e.target.checked; LS.set('prefs', prefs); actionsKey = ''; render(); };
     renderAvatarPicker($('#pf-av', box), profile.avatar, a => {
       profile.avatar = a; LS.set('avatar', a);
       emit('profile', { avatar: a });
     });
     $('#pf-ok', box).onclick = closeModal;
+  });
+}
+
+function openRankings() {
+  const H = [
+    ['Quinte flush royale', 'As, Roi, Dame, Valet, 10 de la même couleur', ['As', 'Ks', 'Qs', 'Js', 'Ts']],
+    ['Quinte flush', '5 cartes qui se suivent, de la même couleur', ['9h', '8h', '7h', '6h', '5h']],
+    ['Carré', '4 cartes de même valeur', ['Qc', 'Qd', 'Qh', 'Qs', '7d'], 4],
+    ['Full', 'Un brelan + une paire', ['Kh', 'Kd', 'Ks', '4c', '4h']],
+    ['Couleur', '5 cartes de la même couleur', ['Ad', 'Jd', '8d', '6d', '2d']],
+    ['Suite (quinte)', '5 cartes qui se suivent (l\'As peut être en bas : A-2-3-4-5)', ['Tc', '9d', '8s', '7h', '6c']],
+    ['Brelan', '3 cartes de même valeur', ['7s', '7h', '7d', 'Kc', '2s'], 3],
+    ['Double paire', 'Deux paires différentes', ['Jh', 'Js', '4d', '4c', 'Ah'], 4],
+    ['Paire', '2 cartes de même valeur', ['Ah', 'Ad', 'Ks', '9c', '3h'], 2],
+    ['Carte haute', 'Rien de tout ça : la plus haute carte compte', ['Ac', 'Jd', '8h', '5s', '3c'], 1],
+  ];
+  openModal(`<h2>🃏 Classement des mains</h2>
+    <p class="muted" style="margin-top:-6px">De la plus forte à la plus faible. On joue la meilleure combinaison de 5 cartes parmi tes 2 cartes et les 5 du tableau.</p>
+    <div class="rankings">${H.map(([name, desc, cards, used], i) => `
+      <div class="rk"><span class="n">${i + 1}</span><div class="cards">${cards.map((c, k) => cardHTML(c, used && k >= used ? 'dim' : '')).join('')}</div>
+      <div><b>${name}</b><small>${desc}</small></div></div>`).join('')}
+    </div>
+    <p class="muted" style="font-size:.85rem">À égalité de combinaison, ce sont les cartes restantes (les « kickers ») qui départagent. Si tout est identique, le pot est partagé.</p>
+    <div class="modal-actions"><button class="btn btn-primary" id="rk-ok">Compris !</button></div>`, box => {
+    $('#rk-ok', box).onclick = closeModal;
   });
 }
 
@@ -1462,6 +1507,7 @@ function initGameUi() {
   $('#room-code-box').addEventListener('click', () => openInvite());
   $('#btn-sound').addEventListener('click', () => { sound.setEnabled(!sound.isEnabled()); renderTopbar(); });
   $('#btn-prefs').addEventListener('click', openPrefs);
+  $('#btn-help').addEventListener('click', openRankings);
   $('#btn-settings').addEventListener('click', openHostSettings);
   $('#btn-pause').addEventListener('click', () => runCmd('pause'));
   window.addEventListener('resize', () => { if (state) { layout(); renderSeats(); renderDealer(); } });
