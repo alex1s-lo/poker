@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Room, sanitizeSettings } = require('./room');
+const { Room, sanitizeSettings, AVATARS } = require('./room');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOM_IDLE_MS = 1000 * 60 * 60 * 6; // salle supprimée après 6 h sans personne
@@ -130,7 +130,7 @@ function createServer(opts = {}) {
       return r.addBot();
     }));
     socket.on('profile', withMember((r, m, p) => {
-      if (p.avatar) m.avatar = String(p.avatar).slice(0, 8);
+      if (AVATARS.includes(p.avatar)) m.avatar = p.avatar;
       r.broadcast();
       return { ok: true };
     }));

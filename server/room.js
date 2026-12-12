@@ -309,7 +309,7 @@ class Room {
 
   addBot() {
     const t = this.table;
-    const free = t.seats.findIndex(x => !x);
+    const free = this.bestFreeSeat();
     if (free < 0) return { ok: false, error: 'Plus de place à la table.' };
     const used = new Set([...this.members.values()].map(m => m.name));
     const names = bot.BOT_NAMES.filter(n => !used.has(n));
@@ -327,6 +327,23 @@ class Room {
     this.membersById.set(m.id, m);
     this.system(`🤖 ${name} (${bot.PERSONALITIES[m.personality].label}) rejoint la partie`);
     return this.takeSeat(m, free);
+  }
+
+  /** Siège libre le plus éloigné des joueurs déjà assis (pour bien répartir la table). */
+  bestFreeSeat() {
+    const t = this.table;
+    const n = t.seats.length;
+    const occupied = t.seats.map((p, i) => (p ? i : -1)).filter(i => i >= 0);
+    let best = -1, bestScore = -1;
+    for (let i = 0; i < n; i++) {
+      if (t.seats[i]) continue;
+      if (!occupied.length) return i;
+      const d = Math.min(...occupied.map(o => Math.min((i - o + n) % n, (o - i + n) % n)));
+      const sum = occupied.reduce((acc, o) => acc + Math.min((i - o + n) % n, (o - i + n) % n), 0);
+      const score = d * 100 + sum;
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    return best;
   }
 
   removeMember(m) {
@@ -858,7 +875,7 @@ class Room {
     }
     for (const mem of this.members.values()) {
       if (!mem.isBot && mem.connected && mem.everSeated && !this.seatOf(mem)) {
-        const free = this.table.seats.findIndex(x => !x);
+        const free = this.bestFreeSeat();
         if (free >= 0) this.takeSeat(mem, free);
       }
     }

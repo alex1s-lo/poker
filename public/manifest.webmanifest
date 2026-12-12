@@ -1,0 +1,12 @@
+{
+  "name": "Poker entre potes",
+  "short_name": "Poker",
+  "description": "Texas Hold'em en ligne entre amis",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07130d",
+  "theme_color": "#0b1d14",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
