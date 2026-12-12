@@ -977,6 +977,7 @@ async function runCmd(cmd, data) {
     case 'resume': return act('host:pause', { value: false });
     case 'invite': return openInvite();
     case 'addbot': return act('host:addBot');
+    case 'share-summary': return shareSummary();
     case 'reset': return act('host:reset');
     case 'rebuy': return act('rebuy');
     case 'show': return act('show');
@@ -1487,8 +1488,40 @@ function renderRanking() {
     facts.push(['Le plus de pots', `${esc(winner.name)} · ${winner.won}`]);
   }
   if (facts.length) html += '<div class="stat-cards">' + facts.map(([k, v]) => `<div class="stat-card">${k}<b>${v}</b></div>`).join('') + '</div>';
+  html += `<div class="row" style="margin-top:12px"><button class="btn btn-small" data-cmd="share-summary">📋 Partager le bilan</button></div>`;
   html += `<p class="muted" style="font-size:.75rem;margin-top:12px">VPIP : % de mains où le joueur a mis de l'argent volontairement préflop.</p>`;
   if (el.dataset.key !== html) { el.dataset.key = html; el.innerHTML = html; }
+}
+
+function summaryText() {
+  const lb = state.leaderboard;
+  const cash = state.room.settings.mode === 'cash';
+  const date = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const lines = [`♠♥ Poker entre potes — ${state.room.settings.name} (${date}) ♦♣`, ''];
+  lb.filter(r => r.hands > 0 || r.seated).forEach((r, i) => {
+    const pos = cash ? i + 1 : (r.place || i + 1);
+    const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : `${pos}.`;
+    const val = cash ? `${r.net > 0 ? '+' : ''}${fmt(r.net)}` : (r.eliminated ? `éliminé(e) ${r.place ? '(' + r.place + 'e)' : ''}` : `${fmt(r.stack)} jetons`);
+    lines.push(`${medal} ${r.name}${r.isBot ? ' 🤖' : ''} : ${val}`);
+  });
+  const big = lb.slice().sort((a, b) => b.biggestPot - a.biggestPot)[0];
+  const best = lb.filter(r => r.bestCategory >= 0).sort((a, b) => b.bestCategory - a.bestCategory)[0];
+  if (big && big.biggestPot) { lines.push(''); lines.push(`💰 Plus gros pot : ${big.name} (${fmt(big.biggestPot)})`); }
+  if (best) lines.push(`🃏 Meilleure main : ${best.name} — ${best.bestHand}`);
+  const hands = state.table.handNumber || Math.max(0, ...lb.map(r => r.hands));
+  if (hands) lines.push(`🔁 ${hands} main${hands > 1 ? 's jouées' : ' jouée'}`);
+  return lines.join('\n');
+}
+
+async function shareSummary() {
+  const text = summaryText();
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ text }); return; } catch { /* annulé */ }
+  }
+  try { await navigator.clipboard.writeText(text); toast('Bilan copié : colle-le dans ton groupe ! 📋'); }
+  catch {
+    openModal(`<h2>📋 Bilan de la partie</h2><textarea readonly style="width:100%;height:220px">${esc(text)}</textarea>`);
+  }
 }
 
 function renderPlayers() {
