@@ -137,7 +137,26 @@ class Table extends EventEmitter {
   actionablePlayers() { return this.players().filter(p => p.inHand && !p.folded && !p.allIn); }
 
   log(text) {
-    if (this.hand) this.hand.log.push(text);
+    const h = this.hand;
+    if (!h) return;
+    h.log.push(text);
+    // Instantané compact pour le replay (cartes cachées sauf si montrées)
+    if (h.snaps) {
+      h.snaps.push({
+        t: text,
+        b: h.board.slice(),
+        b2: h.board2 ? h.board2.slice() : undefined,
+        p: this.players().filter(p => p.inHand).map(p => {
+          const o = { s: p.seat, st: p.stack, bt: p.bet, tb: p.totalBet };
+          if (p.folded) o.f = 1;
+          if (p.allIn) o.a = 1;
+          if (p.showCards) o.c = p.cards.slice();
+          return o;
+        }),
+        w: h.awarded || 0,
+      });
+      if (h.snaps.length > 200) h.snaps.shift();
+    }
   }
 
   holeCount() { return this.config.variant === 'omaha' ? 4 : 2; }
@@ -195,6 +214,8 @@ class Table extends EventEmitter {
       lastAggressor: null,
       runout: false,
       log: [],
+      snaps: [],
+      awarded: 0,
       results: null,
       startedAt: Date.now(),
       smallBlind, bigBlind, ante,
@@ -560,6 +581,7 @@ class Table extends EventEmitter {
     const total = this.potTotal();
     for (const p of this.players()) { p.bet = 0; }
     winner.stack += total;
+    h.awarded = total;
     h.toAct = null;
     h.phase = 'complete';
     h.results = {
@@ -615,6 +637,7 @@ class Table extends EventEmitter {
           const amt = share + (rest > 0 ? 1 : 0);
           if (rest > 0) rest--;
           w.stack += amt;
+          h.awarded = (h.awarded || 0) + amt;
           winTotals[w.seat] = (winTotals[w.seat] || 0) + amt;
           if (!winDesc[w.seat]) winDesc[w.seat] = ev[w.seat].description;
           potWinners.push({ seat: w.seat, id: w.id, amount: amt });

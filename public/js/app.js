@@ -17,7 +17,7 @@ const profile = {
   name: LS.get('name', ''),
   avatar: LS.get('avatar', AVATARS[Math.floor(Math.random() * AVATARS.length)]),
 };
-const prefs = Object.assign({ fourColor: false, showBB: false, felt: 'green', back: 'red' }, LS.get('prefs', {}));
+const prefs = Object.assign({ fourColor: false, showBB: false, felt: 'green', back: 'red', odds: true }, LS.get('prefs', {}));
 function applyTheme() {
   const b = document.body;
   b.classList.toggle('four-color', !!prefs.fourColor);
@@ -748,7 +748,15 @@ function renderMyHand() {
   }
   if (me) {
     const bb = state.table.blinds.bb;
-    html += `<span class="sub">${fmt(me.stack)} jetons · ${(me.stack / bb).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} BB</span>`;
+    const la = state.legal;
+    if (prefs.odds && la && !la.canCheck && la.toCall > 0) {
+      // cote du pot : part du pot final qu'il faut payer pour suivre
+      const call = Math.min(la.toCall, la.stack);
+      const pct = Math.round(call / (la.pot + call) * 100);
+      html += `<span class="sub odds" title="Tu paies ${chips(call)} pour un pot de ${chips(la.pot + call)} : suivre est rentable si tu gagnes plus de ${pct} % du temps">Cote du pot : <b>${pct} %</b></span>`;
+    } else {
+      html += `<span class="sub">${fmt(me.stack)} jetons · ${(me.stack / bb).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} BB</span>`;
+    }
   }
   if (el.dataset.key !== html) { el.dataset.key = html; el.innerHTML = html; }
 }
@@ -1253,6 +1261,12 @@ function initSidebar() {
     if (b) emit('react', { emoji: b.dataset.emoji });
   });
   $('#btn-history-refresh').addEventListener('click', loadHistory);
+  $('#history').addEventListener('click', e => {
+    const b = e.target.closest('[data-replay]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    openReplay(Number(b.dataset.replay));
+  });
   $('#btn-history-dl').addEventListener('click', downloadHistory);
 }
 
@@ -1322,10 +1336,109 @@ async function loadHistory() {
   el.innerHTML = '<div class="log-title">Mains précédentes</div>' + historyCache.map((h, i) => {
     const w = h.winners.map(x => `${esc(x.name)} +${fmt(x.amount)}`).join(', ');
     return `<details class="log-block" ${i === 0 ? '' : ''}>
-      <summary><span><b>#${h.id}</b> ${w}</span><span class="muted">${timeStr(h.at)}</span></summary>
+      <summary><span><b>#${h.id}</b> ${w}</span><span class="muted">${h.replay ? `<button class="replay-btn" data-replay="${h.id}" title="Revoir la main">▶ Revoir</button>` : ''}${timeStr(h.at)}</span></summary>
       <div class="lines">${h.mine ? `<div class="mine-line">Tes cartes : ${logLineHTML('[' + h.mine.join(' ') + ']')}</div>` : ''}${h.log.map(l => `<div>${logLineHTML(l)}</div>`).join('')}</div>
     </details>`;
   }).join('');
+}
+
+// ------------------------------------------------------------ replay
+let replayTimer = null;
+
+async function openReplay(id) {
+  const r = await emit('replay', { id });
+  if (!r.ok) return toast(r.error || 'Replay indisponible', true);
+  const rp = r.replay;
+  const snaps = rp.snaps || [];
+  if (!snaps.length) return toast('Replay indisponible', true);
+  const n = rp.maxSeats || 9;
+  const bySeat = new Map(rp.players.map(p => [p.seat, p]));
+  const meP = rp.players.find(p => p.me);
+  const anchor = meP ? meP.seat : 0;
+  let idx = 0;
+  // étape de départ : après la distribution (dernière blinde payée)
+  const firstAct = snaps.findIndex(x => / paie la grosse blinde/.test(x.t));
+  if (firstAct >= 0) idx = firstAct;
+
+  const posOf = seat => {
+    const k = ((seat - anchor) % n + n) % n;
+    const a = Math.PI / 2 + (k / n) * Math.PI * 2;
+    return { x: 50 + Math.cos(a) * 42, y: 50 + Math.sin(a) * 40 };
+  };
+  const betPosOf = seat => {
+    const k = ((seat - anchor) % n + n) % n;
+    const a = Math.PI / 2 + (k / n) * Math.PI * 2;
+    return { x: 50 + Math.cos(a) * 25, y: 50 + Math.sin(a) * 22 };
+  };
+
+  const draw = box => {
+    const sn = snaps[idx];
+    const pot = sn.p.reduce((s, x) => s + x.tb - x.bt, 0) - (sn.w || 0);
+    const seatsHTML = sn.p.map(x => {
+      const info = bySeat.get(x.s) || { name: '?', avatar: '🙂' };
+      const pos = posOf(x.s);
+      const cards = x.c || (info.me && info.cards) || null;
+      const hole = cards ? cards.map(c => cardHTML(c)).join('') : cardHTML(null) + cardHTML(null);
+      const btn = x.s === rp.button ? '<span class="rp-dealer">D</span>' : '';
+      const betHTML = x.bt > 0 ? (() => { const b = betPosOf(x.s); return `<div class="rp-bet" style="left:${b.x}%;top:${b.y}%">${fmt(x.bt)}</div>`; })() : '';
+      const won = sn.w > 0 && (rp.winners || []).some(w => w.name === info.name);
+      return `<div class="rp-seat ${x.f ? 'folded' : ''} ${info.me ? 'me' : ''} ${won ? 'won' : ''}" style="left:${pos.x}%;top:${pos.y}%">
+          <div class="rp-cards">${hole}</div>
+          <div class="rp-plate">${btn}<span class="rp-av">${esc(info.avatar || '🙂')}</span><span class="rp-name">${esc(info.name)}</span><span class="rp-stack">${x.a && x.st === 0 ? 'Tapis' : fmt(x.st)}</span></div>
+        </div>${betHTML}`;
+    }).join('');
+    const board = (sn.b || []).map(c => cardHTML(c)).join('');
+    const board2 = sn.b2 && sn.b2.length ? `<div class="rp-board two">${sn.b2.map(c => cardHTML(c)).join('')}</div>` : '';
+    $('#rp-table', box).innerHTML = `<div class="rp-center">
+        <div class="rp-board">${board}</div>${board2}
+        ${pot > 0 ? `<div class="rp-pot">Pot : ${fmt(pot)}</div>` : ''}
+      </div>${seatsHTML}`;
+    $('#rp-line', box).innerHTML = logLineHTML(sn.t);
+    $('#rp-step', box).textContent = `${idx + 1} / ${snaps.length}`;
+    $('#rp-progress', box).style.width = `${((idx + 1) / snaps.length) * 100}%`;
+    $('#rp-play', box).textContent = replayTimer ? '⏸' : '▶';
+  };
+
+  openModal(`<h2>🎬 Replay — main n°${rp.id}</h2>
+    <div class="rp-table" id="rp-table"></div>
+    <div class="rp-line" id="rp-line"></div>
+    <div class="rp-bar"><div id="rp-progress"></div></div>
+    <div class="rp-controls">
+      <button class="btn btn-small" data-rp="first" title="Début">⏮</button>
+      <button class="btn btn-small" data-rp="prev" title="Précédent (←)">◀</button>
+      <button class="btn btn-small btn-gold" data-rp="play" id="rp-play" title="Lecture / pause (Espace)">▶</button>
+      <button class="btn btn-small" data-rp="next" title="Suivant (→)">▶▶</button>
+      <button class="btn btn-small" data-rp="last" title="Fin">⏭</button>
+      <span class="muted" id="rp-step"></span>
+    </div>`, box => {
+    const stop = () => { if (replayTimer) { clearInterval(replayTimer); replayTimer = null; } };
+    const go = (v, keep) => { if (!keep) stop(); idx = Math.max(0, Math.min(snaps.length - 1, v)); draw(box); };
+    const play = () => {
+      if (replayTimer) { stop(); draw(box); return; }
+      if (idx >= snaps.length - 1) idx = 0;
+      replayTimer = setInterval(() => {
+        if (idx >= snaps.length - 1) { stop(); draw(box); return; }
+        go(idx + 1, true);
+      }, 1100);
+      draw(box);
+    };
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-rp]'); if (!b) return;
+      const a = b.dataset.rp;
+      if (a === 'first') go(0); else if (a === 'prev') go(idx - 1); else if (a === 'next') go(idx + 1);
+      else if (a === 'last') go(snaps.length - 1); else if (a === 'play') play();
+    });
+    box.tabIndex = -1;
+    box.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') { go(idx - 1); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { go(idx + 1); e.preventDefault(); }
+      else if (e.key === ' ') { play(); e.preventDefault(); }
+      if (e.key !== 'Escape') e.stopPropagation();
+    });
+    draw(box);
+    box.focus();
+    play();
+  }, { wide: true });
 }
 
 function downloadHistory() {
@@ -1425,11 +1538,15 @@ function openModal(html, onMount, opts = {}) {
   const m = $('#modal');
   $('#modal-content').innerHTML = html;
   m.classList.remove('hidden');
+  $('.modal-box', m).classList.toggle('wide', !!opts.wide);
   $('#modal-close').classList.toggle('hidden', !!opts.noClose);
   m.dataset.noclose = opts.noClose ? '1' : '';
   if (onMount) onMount($('#modal-content'));
 }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modal-content').innerHTML = ''; }
+function closeModal() {
+  if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+  $('#modal').classList.add('hidden'); $('#modal-content').innerHTML = '';
+}
 $('#modal-close').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !$('#modal').dataset.noclose) closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').classList.contains('hidden') && !$('#modal').dataset.noclose) closeModal(); });
@@ -1492,6 +1609,7 @@ function openPrefs() {
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-sound" ${sound.isEnabled() ? 'checked' : ''}><span>Effets sonores</span></label>
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-4c" ${prefs.fourColor ? 'checked' : ''}><span>Jeu 4 couleurs (♦ bleu, ♣ vert)</span></label>
     <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-bb" ${prefs.showBB ? 'checked' : ''}><span>Afficher les montants en grosses blindes (BB)</span></label>
+    <label class="field check" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="pf-odds" ${prefs.odds ? 'checked' : ''}><span>Afficher la cote du pot quand je dois suivre</span></label>
     <div class="field"><span>Couleur du tapis</span><div class="swatches" id="pf-felt">${FELTS.map(([k, c]) => `<div class="swatch ${prefs.felt === k ? 'active' : ''}" data-v="${k}" style="background:${c}"></div>`).join('')}</div></div>
     <div class="field"><span>Dos des cartes</span><div class="swatches" id="pf-back">${BACKS.map(([k, c]) => `<div class="swatch ${prefs.back === k ? 'active' : ''}" data-v="${k}" style="background:repeating-linear-gradient(45deg, rgba(255,255,255,.15) 0 4px, transparent 4px 8px), ${c}"></div>`).join('')}</div></div>
     <div class="field"><span>Mon avatar</span><div class="avatar-picker" id="pf-av"></div></div>
@@ -1506,6 +1624,7 @@ function openPrefs() {
       $$('.swatch', $(id, box)).forEach(x => x.classList.toggle('active', x === sw));
     });
     bindSw('#pf-felt', 'felt'); bindSw('#pf-back', 'back');
+    $('#pf-odds', box).onchange = e => { prefs.odds = e.target.checked; LS.set('prefs', prefs); render(); };
     $('#pf-bb', box).onchange = e => { prefs.showBB = e.target.checked; LS.set('prefs', prefs); actionsKey = ''; render(); };
     renderAvatarPicker($('#pf-av', box), profile.avatar, a => {
       profile.avatar = a; LS.set('avatar', a);

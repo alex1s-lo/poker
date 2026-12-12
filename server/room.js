@@ -749,6 +749,13 @@ class Room {
       at: Date.now(),
       holes: Object.fromEntries(t.players().filter(p => p.inHand).map(p => [p.id, p.cards.slice()])),
       log: h.log.slice(),
+      snaps: h.snaps ? h.snaps.slice() : undefined,
+      players: t.players().filter(p => p.inHand).map(p => {
+        const mm = this.membersById.get(p.id);
+        return { seat: p.seat, id: p.id, name: p.name, avatar: mm ? mm.avatar : (p.avatar || '🤖') };
+      }),
+      button: h.buttonSeat,
+      maxSeats: t.seats.length,
       board: h.board.slice(),
       winners: r.winners.map(w => ({ name: w.name, amount: w.amount, description: w.description })),
       pot: r.pots.reduce((s, x) => s + x.amount, 0),
@@ -1225,10 +1232,25 @@ class Room {
   /** Historique vu par un membre : ses propres cartes sont ajoutées, celles des autres restent cachées. */
   publicHistory(m) {
     return this.history.slice().reverse().map(h => {
-      const { holes, ...rest } = h;
+      const { holes, snaps, players, ...rest } = h;
       const mine = m && holes && holes[m.id];
+      if (snaps) rest.replay = true;
       return mine ? { ...rest, mine } : rest;
     });
+  }
+
+  /** Données de replay d'une main (instantanés), vues par un membre. */
+  replay(m, handId) {
+    const h = this.history.find(x => x.id === Number(handId));
+    if (!h || !h.snaps) return { ok: false, error: "Replay indisponible pour cette main." };
+    const mine = m && h.holes && h.holes[m.id];
+    return {
+      ok: true,
+      replay: {
+        id: h.id, at: h.at, button: h.button, maxSeats: h.maxSeats, snaps: h.snaps, winners: h.winners,
+        players: (h.players || []).map(({ id, ...p }) => (m && id === m.id ? { ...p, me: true, cards: mine || null } : p)),
+      },
+    };
   }
 
   destroy() {

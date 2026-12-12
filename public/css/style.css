@@ -506,6 +506,7 @@ body.four-color .card.c { color: var(--card-green); }
 .my-hand .lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .my-hand .val { font-weight: 700; color: var(--gold); font-size: 1.05rem; white-space: nowrap; }
 .my-hand .sub { font-size: .8rem; color: var(--muted); }
+.my-hand .odds b { color: var(--text, #fff); }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 1; }
 .act-btn {
   min-width: 108px; padding: 0.7em 1em; font-size: 1rem; border-radius: 12px; font-weight: 800;
@@ -764,3 +765,57 @@ body.back-gold { --back1: #d8b45a; --back2: #8a6a1f; }
 .board.board2 .card .cbig { font-size: 2.2em; }
 .board-tag { position: absolute; left: -1.8em; top: 50%; transform: translateY(-50%); width: 1.4em; height: 1.4em; border-radius: 50%; background: rgba(0,0,0,.5); color: var(--gold); font-weight: 800; font-size: 1.1em; display: flex; align-items: center; justify-content: center; }
 .hand-msg small { font-size: .75em; color: #fff; }
+
+/* ------------------------------------------------------------ replay */
+.modal-box.wide { max-width: 820px; }
+.replay-btn {
+  border: 1px solid rgba(232,198,106,.4); background: rgba(232,198,106,.12); color: var(--gold);
+  border-radius: 999px; font-size: .72rem; font-weight: 700; padding: 2px 8px; margin-right: 8px; cursor: pointer;
+}
+.replay-btn:hover { background: rgba(232,198,106,.25); }
+.rp-table {
+  position: relative; width: 100%; aspect-ratio: 16 / 9.5; font-size: clamp(6px, 1.25vw, 10px);
+  border-radius: 50% / 46%; margin: 6px 0 14px;
+  background: radial-gradient(ellipse at center, var(--felt-light, #1f8f58) 0%, var(--felt, #17784a) 55%, var(--felt-dark, #0e4d30) 100%);
+  box-shadow: 0 0 0 1.2em #3a2516, 0 0 0 1.45em #20140b, inset 0 0 3em rgba(0,0,0,.45);
+}
+.rp-center { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .6em; }
+.rp-board { display: flex; gap: .4em; min-height: 6.2em; }
+.rp-board.two { min-height: 0; }
+.rp-board.two .card { width: 3.4em; height: 4.8em; font-size: .9em; }
+.rp-pot { background: rgba(0,0,0,.45); color: var(--gold); font-weight: 700; padding: .25em .9em; border-radius: 999px; font-size: 1.3em; }
+.rp-seat { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; transition: opacity .3s; }
+.rp-seat.folded { opacity: .38; }
+.rp-cards { display: flex; gap: .2em; margin-bottom: -.8em; }
+.rp-cards .card { width: 3.6em; height: 5.1em; }
+.rp-cards .card .cr { font-size: 1.5em; }
+.rp-cards .card .cbig { font-size: 2.2em; }
+.rp-plate {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: .45em; background: rgba(8,16,12,.92);
+  border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: .3em .9em .3em .4em; font-size: 1.25em; white-space: nowrap;
+}
+.rp-seat.me .rp-plate { border-color: var(--gold); }
+.rp-seat.won .rp-plate { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 0 1.4em rgba(232,198,106,.7); }
+.rp-seat.won .rp-plate::after { content: "🏆"; position: absolute; left: 50%; bottom: -1.3em; transform: translateX(-50%); font-size: .9em; }
+.rp-av { font-size: 1.3em; }
+.rp-name { max-width: 7em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.rp-stack { color: var(--gold); font-weight: 700; }
+.rp-dealer {
+  position: absolute; top: -0.9em; right: -0.6em; width: 1.5em; height: 1.5em; border-radius: 50%; background: #fff; color: #111;
+  font-weight: 800; font-size: .8em; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.5);
+}
+.rp-bet {
+  position: absolute; transform: translate(-50%, -50%); background: rgba(0,0,0,.55); color: #fff; font-weight: 700;
+  border-radius: 999px; padding: .15em .7em; font-size: 1.2em; border: 1px solid rgba(232,198,106,.5);
+}
+.rp-line { min-height: 1.6em; text-align: center; font-weight: 600; margin-bottom: 8px; }
+.rp-bar { height: 4px; background: rgba(255,255,255,.08); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+.rp-bar > div { height: 100%; background: var(--gold); transition: width .25s; }
+.rp-controls { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.rp-controls .muted { min-width: 4.5em; text-align: right; font-size: .85rem; }
+@media (max-width: 600px) {
+  .rp-board { gap: .25em; min-height: 5.1em; }
+  .rp-board .card { width: 3.6em; height: 5.1em; }
+  .rp-board .card .cr { font-size: 1.5em; }
+  .rp-board .card .cbig { font-size: 2.2em; }
+}

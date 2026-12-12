@@ -122,6 +122,7 @@ function createServer(opts = {}) {
     socket.on('chat', withMember((r, m, p) => r.say(m, p.text)));
     socket.on('react', withMember((r, m, p) => r.react(m, p.emoji)));
     socket.on('history', withMember((r, m) => ({ ok: true, history: r.publicHistory(m) })));
+    socket.on('replay', withMember((r, m, p) => r.replay(m, p.id)));
     socket.on('host:start', withMember((r, m) => r.start(m)));
     socket.on('host:pause', withMember((r, m, p) => r.setPaused(m, p.value)));
     socket.on('host:settings', withMember((r, m, p) => r.updateSettings(m, p.settings)));

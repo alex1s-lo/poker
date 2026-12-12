@@ -217,3 +217,33 @@ test("l'état envoyé ne contient jamais les cartes des autres", async () => {
   assert.equal(st.table.deck, undefined);
   room.destroy();
 });
+
+test('replay : instantanés sans fuite des cartes cachées', async () => {
+  const { room, join } = setup({}, 50);
+  const a = join('A'); const b = join('B');
+  room.takeSeat(a.m, 0); room.takeSeat(b.m, 1);
+  room.start(a.m);
+  await until(() => room.table.hand && room.table.hand.phase === 'betting');
+  // celui qui doit parler se couche : main gagnée sans abattage
+  const toAct = room.table.seats[room.table.hand.toAct];
+  const folder = toAct.id === a.m.id ? a : b;
+  const other = folder === a ? b : a;
+  assert.equal(room.action(folder.m, 'fold').ok, true);
+  await until(() => room.history.length >= 1);
+  const id = room.history[0].id;
+  const r = room.replay(folder.m, id);
+  assert.equal(r.ok, true);
+  assert.ok(r.replay.snaps.length >= 4);
+  const json = JSON.stringify(r.replay);
+  const otherCards = room.history[0].holes[other.m.id];
+  for (const c of otherCards) assert.ok(!json.includes(`"${c}"`), 'carte adverse exposée');
+  const me = r.replay.players.find(p => p.me);
+  assert.deepEqual(me.cards, room.history[0].holes[folder.m.id]);
+  assert.ok(!r.replay.players.some(p => 'id' in p));
+  // la liste de l'historique reste légère
+  const list = room.publicHistory(folder.m);
+  assert.equal(list[0].replay, true);
+  assert.ok(!('snaps' in list[0]) && !('holes' in list[0]));
+  assert.equal(room.replay(folder.m, 9999).ok, false);
+  room.destroy();
+});

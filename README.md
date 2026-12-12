@@ -24,7 +24,8 @@ Tu crées une table privée, tu envoies le lien, et c'est parti. Pas de compte, 
   raccourcis clavier (`F` coucher, `C` check/suivre, `R` relancer, `↑`/`↓` ajuster).
 - Minuteur par coup avec **réserve de temps** (+30 s), joueurs absents passés automatiquement.
 - **Chat** avec bulles au-dessus des joueurs, **réactions** emoji, sons synthétisés (désactivables).
-- **Historique des mains** (téléchargeable), **classement** (+/−, recaves), **statistiques** (VPIP, relance préflop,
+- **Historique des mains** (téléchargeable) avec **replay animé** de chaque main sur une mini-table,
+  **cote du pot** affichée quand tu dois suivre, **classement** (+/−, recaves), **statistiques** (VPIP, relance préflop,
   plus gros pot, meilleure main…).
 - 🐇 **Rabbit hunt** : quand tout le monde s'est couché, on peut voir les cartes qui seraient sorties.
 - ✌️ **Run it twice** : quand les joueurs sont à tapis avant la river, ils peuvent voter pour tirer le tableau
