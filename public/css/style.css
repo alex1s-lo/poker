@@ -310,7 +310,7 @@ body.four-color .card.c { color: var(--card-green); }
 .seat {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 13em;
+  width: 14em;
   display: flex; flex-direction: column; align-items: center;
   z-index: 5;
   transition: left .4s ease, top .4s ease, opacity .3s;
@@ -362,6 +362,7 @@ body.four-color .card.c { color: var(--card-green); }
   border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
   font-size: 1em;
+  background: var(--c, #555);
   background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c, #555) 80%, white), var(--c, #555));
   box-shadow: inset 0 -0.2em 0.4em rgba(0,0,0,.35);
 }
@@ -375,7 +376,7 @@ body.four-color .card.c { color: var(--card-green); }
 }
 .seat.acting .avatar .ring { display: block; }
 .seat-info { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.seat-name { font-size: 1.3em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 7.6em; }
+.seat-name { font-size: 1.3em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 6.6em; }
 .seat-stack { font-size: 1.4em; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
 .seat-stack.zero { color: var(--muted); }
 .seat-tags { position: absolute; top: -0.9em; right: 0.6em; display: flex; gap: 0.3em; }
@@ -471,8 +472,12 @@ body.four-color .card.c { color: var(--card-green); }
   background: rgba(6, 14, 10, .9); border: 1px solid rgba(232,198,106,.35);
   border-radius: 16px; padding: 18px 22px; text-align: center;
   box-shadow: var(--shadow); backdrop-filter: blur(4px);
-  font-size: 15px; min-width: 260px; max-width: 92%;
+  font-size: clamp(10px, 1.45em, 16px); min-width: min(260px, 60%); max-width: 70%;
+  pointer-events: none;
 }
+.overlay-center button, .overlay-center a { pointer-events: auto; }
+.overlay-center h3 { font-size: 1.3em !important; }
+.overlay-center .btn { font-size: .95em; padding: .55em .9em; }
 .overlay-center h3 { margin: 0 0 6px; font-family: var(--serif); color: var(--gold); font-size: 1.3rem; }
 .overlay-center p { margin: 4px 0 12px; color: var(--muted); }
 .overlay-center .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -564,6 +569,7 @@ body.four-color .card.c { color: var(--card-green); }
 .log-block summary b { color: var(--gold); }
 .log-block .lines { padding: 0 10px 8px; color: #c9d8cf; line-height: 1.5; }
 .log-block .lines div:first-child { color: var(--muted); }
+.log-block .lines .mine-line { color: var(--gold) !important; font-weight: 600; }
 .log-title { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 4px 0 6px; }
 .mini-card { display: inline-block; font-weight: 800; padding: 0 3px; border-radius: 3px; background: #f4f2ea; color: #111; font-size: .85em; margin: 0 1px; }
 .mini-card.red { color: var(--card-red); }
@@ -704,3 +710,21 @@ kbd { background: #222; border: 1px solid #444; border-bottom-width: 2px; border
 .table-wrap.portrait .board .card, .table-wrap.portrait .board .slot { width: 4.1em; height: 5.8em; }
 .table-wrap.portrait .center-info { width: 92%; }
 .table-wrap.portrait .felt-logo { font-size: 1.2em; top: 76%; }
+
+/* ------------------------------------------------------------ écrans peu hauts (téléphone en paysage) */
+@media (max-height: 480px) and (orientation: landscape) {
+  .topbar { min-height: 40px; padding: 4px 10px; }
+  .topbar .icon-btn { width: 30px; height: 30px; font-size: .85rem; }
+  .room-title strong { font-size: .9rem; }
+  .room-sub { display: none; }
+  .action-zone { padding: 4px 10px; min-height: 0; gap: 8px; flex-wrap: nowrap; }
+  .my-hand .lbl, .my-hand .sub { display: none; }
+  .my-hand .val { font-size: .9rem; }
+  .act-btn { min-width: 84px; padding: .45em .7em; font-size: .85rem; }
+  .act-btn .k { display: none; }
+  .pre-actions label { padding: 4px 8px; font-size: .78rem; }
+  .btn-small { padding: .25em .55em; font-size: .75rem; }
+  .actions { flex-wrap: nowrap; position: relative; }
+  .raise-box { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; background: rgba(8,16,12,.97); display: none; min-width: 360px; }
+  .actions.raise-open .raise-box { display: flex; }
+}

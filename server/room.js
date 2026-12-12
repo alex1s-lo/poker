@@ -173,7 +173,10 @@ class Room {
     if (!wasConnected && this.seatOf(m)) {
       this.system(`${m.name} est de retour`);
     }
-    if (this.timers['host']) { clearTimeout(this.timers['host']); this.timers['host'] = null; }
+    if (m.id === this.hostId && this.timers['host']) { clearTimeout(this.timers['host']); this.timers['host'] = null; }
+    // hôte absent (ex. après un redémarrage) : le rôle sera transmis s'il ne revient pas
+    const host = this.membersById.get(this.hostId);
+    if ((!host || !host.connected || !this.members.has(host.token)) && !this.timers['host']) this.scheduleHostTransfer(host ? 45000 : 0);
     socket.join(this.channel);
     this.touch();
     this.broadcast();
@@ -198,19 +201,7 @@ class Room {
     const p = this.seatOf(m);
     if (p) this.system(`${m.name} s'est déconnecté`);
     // transfert de l'hôte si absent trop longtemps
-    if (m.id === this.hostId) {
-      clearTimeout(this.timers['host']);
-      this.timers['host'] = setTimeout(() => {
-        const host = this.membersById.get(this.hostId);
-        if (host && host.connected) return;
-        const next = [...this.members.values()].filter(x => !x.isBot && x.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
-        if (next) {
-          this.hostId = next.id;
-          this.system(`${next.name} est maintenant l'hôte de la table`);
-          this.broadcast();
-        }
-      }, 45000);
-    }
+    if (m.id === this.hostId) this.scheduleHostTransfer(45000);
     // Si c'est son tour, on raccourcit le délai
     if (p && this.turn && this.turn.seat === p.seat) {
       const left = this.turn.deadline - Date.now();
@@ -219,8 +210,25 @@ class Room {
     this.broadcast();
   }
 
+  /** Le joueur assis correspondant à ce membre (null s'il est en train de partir). */
+  scheduleHostTransfer(delay) {
+    clearTimeout(this.timers['host']);
+    this.timers['host'] = setTimeout(() => {
+      this.timers['host'] = null;
+      const host = this.membersById.get(this.hostId);
+      if (host && host.connected && this.members.has(host.token)) return;
+      const next = [...this.members.values()].filter(x => !x.isBot && x.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      if (next) {
+        this.hostId = next.id;
+        this.system(`${next.name} est maintenant l'hôte de la table`);
+        this.broadcast();
+      }
+    }, delay);
+  }
+
   seatOf(m) {
-    return this.table.playerById(m.id);
+    const p = this.table.playerById(m.id);
+    return p && !p.leaving ? p : null;
   }
 
   isHost(m) { return m && m.id === this.hostId; }
@@ -231,7 +239,9 @@ class Room {
 
   takeSeat(m, seat) {
     const t = this.table;
-    if (this.seatOf(m)) return { ok: false, error: 'Tu es déjà assis.' };
+    const existing = this.table.playerById(m.id);
+    if (existing && existing.leaving) return { ok: false, error: 'Attends la fin de la main pour te rasseoir.' };
+    if (existing) return { ok: false, error: 'Tu es déjà assis.' };
     seat = Number(seat);
     if (!Number.isInteger(seat) || seat < 0 || seat >= t.seats.length) return { ok: false, error: 'Siège invalide.' };
     if (t.seats[seat]) return { ok: false, error: 'Siège déjà occupé.' };
@@ -485,6 +495,7 @@ class Room {
     const res = this.table.act(m.id, type, amount);
     if (res.ok) {
       m.timeouts = 0;
+      if (p.sittingOut) p.sittingOut = false;
       this.touch();
       this.afterChange();
     }
@@ -507,7 +518,7 @@ class Room {
 
   showCards(m) {
     if (this.table.showCards(m.id)) {
-      this.fx({ kind: 'show', seat: this.seatOf(m).seat });
+      this.fx({ kind: 'show', seat: this.table.playerById(m.id).seat });
       // mise à jour de l'historique de la dernière main
       const last = this.history[this.history.length - 1];
       const h = this.table.hand;
@@ -690,12 +701,15 @@ class Room {
     this.history.push({
       id: h.id,
       at: Date.now(),
+      holes: Object.fromEntries(t.players().filter(p => p.inHand).map(p => [p.id, p.cards.slice()])),
       log: h.log.slice(),
       board: h.board.slice(),
       winners: r.winners.map(w => ({ name: w.name, amount: w.amount, description: w.description })),
       pot: r.pots.reduce((s, x) => s + x.amount, 0),
     });
     if (this.history.length > 60) this.history.shift();
+
+    this.botBanter(r);
 
     // Annonce
     this.fx({
@@ -792,6 +806,33 @@ class Room {
     }
     this.maybeStartHand();
     this.broadcast();
+  }
+
+  /** Les bots commentent parfois les grosses mains. */
+  botBanter(r) {
+    if (Math.random() > 0.35) return;
+    const potTotal = r.pots.reduce((x, pt) => x + pt.amount, 0);
+    const bb = this.table.hand ? this.table.hand.bigBlind : 10;
+    if (potTotal < bb * 15) return;
+    const say = (m, lines) => {
+      const text = lines[Math.floor(Math.random() * lines.length)];
+      setTimeout(() => {
+        if (!this.members.has(m.token)) return;
+        const p = this.seatOf(m);
+        this.pushChat({ id: newId(4), from: { id: m.id, name: m.name, avatar: m.avatar, color: m.color }, seat: p ? p.seat : null, text, ts: Date.now() });
+      }, (1200 + Math.random() * 1500) / this.speed);
+    };
+    const winnerIds = new Set(r.winners.map(w => w.id));
+    const loserBots = this.table.players().filter(p => p.inHand && !winnerIds.has(p.id) && !p.folded && p.isBot);
+    const winBots = r.winners.map(w => this.membersById.get(w.id)).filter(m => m && m.isBot);
+    if (winBots.length && Math.random() < 0.6) {
+      say(winBots[0], r.byFold
+        ? ['Merci pour les jetons 😎', 'Trop facile.', 'Je prends, merci !', 'On ne me bluffe pas, moi.']
+        : ['Les maths ne mentent jamais 🤖', 'Calculé.', 'Bien essayé !', 'Bip boup, je gagne.', 'Joli pot, merci la compagnie !']);
+    } else if (loserBots.length) {
+      const m = this.membersById.get(loserBots[0].id);
+      if (m) say(m, ['Pfff… la river 😤', 'Bad beat !', 'Je me suis fait avoir.', 'Erreur 404 : chance introuvable', 'Je reviendrai…', 'Bien joué 👏']);
+    }
   }
 
   // ------------------------------------------------------------ hôte
@@ -1127,8 +1168,13 @@ class Room {
     };
   }
 
-  publicHistory() {
-    return this.history.slice().reverse();
+  /** Historique vu par un membre : ses propres cartes sont ajoutées, celles des autres restent cachées. */
+  publicHistory(m) {
+    return this.history.slice().reverse().map(h => {
+      const { holes, ...rest } = h;
+      const mine = m && holes && holes[m.id];
+      return mine ? { ...rest, mine } : rest;
+    });
   }
 
   destroy() {

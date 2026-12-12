@@ -313,10 +313,14 @@ function layout() {
   if (portrait) {
     w = W; h = Math.min(H, W * 1.9);
     em = Math.min(w / 40, h / 74);
+  } else if (H < 480) {
+    // téléphone en paysage : on profite de la largeur
+    h = H; w = Math.min(W, h * 2.5);
+    em = Math.min(w / 80, h / 40);
   } else {
     h = Math.min(H, W / 1.45);
     w = Math.min(W, h * 1.9);
-    em = Math.min(w / 92, h / 52);
+    em = Math.min(w / 96, h / 54, 16);
   }
   wrap.style.width = w + 'px';
   wrap.style.height = h + 'px';
@@ -337,14 +341,14 @@ function seatPos(seat) {
   const ang = Math.PI / 2 + (v / n) * Math.PI * 2;
   const L = layoutInfo || { w: 1000, h: 600, em: 10, portrait: false };
   const portrait = L.portrait;
-  const rx = portrait ? 41 : 45;
-  const ry = portrait ? 41 : 42;
+  const rx = portrait ? 41 : 44;
+  const ry = portrait ? 41 : 41;
   const cx = 50, cy = portrait ? 49 : 48.5;
   let x = cx + rx * Math.cos(ang);
   let y = cy + ry * Math.sin(ang);
   // le siège doit rester entièrement visible
-  const halfW = (portrait ? 5.9 : 6.6) * L.em / L.w * 100;
-  const halfH = (v === 0 ? 5.4 : 4.4) * L.em / L.h * 100;
+  const halfW = (portrait ? 5.9 : 7.2) * L.em / L.w * 100;
+  const halfH = (v === 0 ? 6.3 : 5.2) * L.em / L.h * 100;
   x = Math.max(halfW, Math.min(100 - halfW, x));
   y = Math.max(halfH + 2, Math.min(100 - halfH, y));
   // mise : entre le siège et le centre
@@ -840,7 +844,7 @@ function bindRaise(la) {
   setV(la.minRaiseTo);
 }
 
-function isNarrow() { return window.matchMedia('(max-width: 760px)').matches; }
+function isNarrow() { return window.matchMedia('(max-width: 760px), (max-height: 480px) and (orientation: landscape)').matches; }
 
 function sendAction(cmd) {
   const la = state && state.legal;
@@ -1252,14 +1256,14 @@ async function loadHistory() {
     const w = h.winners.map(x => `${esc(x.name)} +${fmt(x.amount)}`).join(', ');
     return `<details class="log-block" ${i === 0 ? '' : ''}>
       <summary><span><b>#${h.id}</b> ${w}</span><span class="muted">${timeStr(h.at)}</span></summary>
-      <div class="lines">${h.log.map(l => `<div>${logLineHTML(l)}</div>`).join('')}</div>
+      <div class="lines">${h.mine ? `<div class="mine-line">Tes cartes : ${logLineHTML('[' + h.mine.join(' ') + ']')}</div>` : ''}${h.log.map(l => `<div>${logLineHTML(l)}</div>`).join('')}</div>
     </details>`;
   }).join('');
 }
 
 function downloadHistory() {
   if (!historyCache.length) return toast('Rien à télécharger pour le moment.');
-  const txt = historyCache.slice().reverse().map(h => h.log.join('\n')).join('\n\n');
+  const txt = historyCache.slice().reverse().map(h => (h.mine ? [`(Tes cartes : ${h.mine.join(' ')})`] : []).concat(h.log).join('\n')).join('\n\n');
   const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

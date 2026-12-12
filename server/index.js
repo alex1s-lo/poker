@@ -4,6 +4,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const { Room, sanitizeSettings, AVATARS } = require('./room');
+const persist = require('./persist');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOM_IDLE_MS = 1000 * 60 * 60 * 6; // salle supprimée après 6 h sans personne
@@ -17,7 +18,8 @@ function createServer(opts = {}) {
     maxHttpBufferSize: 1e5,
     connectionStateRecovery: {},
   });
-  const rooms = new Map();
+  const rooms = opts.persistFile ? persist.loadAll(io, opts.persistFile, { speed: opts.speed }) : new Map();
+  if (rooms.size) console.log(`♻ ${rooms.size} table(s) restaurée(s) depuis la sauvegarde`);
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '20kb' }));
@@ -118,7 +120,7 @@ function createServer(opts = {}) {
     socket.on('rabbit', withMember((r, m) => r.rabbit(m)));
     socket.on('chat', withMember((r, m, p) => r.say(m, p.text)));
     socket.on('react', withMember((r, m, p) => r.react(m, p.emoji)));
-    socket.on('history', withMember((r) => ({ ok: true, history: r.publicHistory() })));
+    socket.on('history', withMember((r, m) => ({ ok: true, history: r.publicHistory(m) })));
     socket.on('host:start', withMember((r, m) => r.start(m)));
     socket.on('host:pause', withMember((r, m, p) => r.setPaused(m, p.value)));
     socket.on('host:settings', withMember((r, m, p) => r.updateSettings(m, p.settings)));
@@ -157,14 +159,33 @@ function createServer(opts = {}) {
   }, 60000);
   cleaner.unref();
 
-  return { app, server, io, rooms };
+  // Sauvegarde périodique + à l'arrêt
+  let save = () => 0;
+  if (opts.persistFile) {
+    save = () => {
+      try { return persist.saveAll(rooms, opts.persistFile); } catch (e) { console.error('Sauvegarde échouée :', e.message); return 0; }
+    };
+    const saver = setInterval(save, 20000);
+    saver.unref();
+  }
+
+  return { app, server, io, rooms, save };
 }
 
 if (require.main === module) {
-  const { server } = createServer({ speed: Number(process.env.SPEED) || 1 });
+  const persistFile = process.env.PERSIST === '0' ? null
+    : path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'rooms.json');
+  const { server, save } = createServer({ speed: Number(process.env.SPEED) || 1, persistFile });
   server.listen(PORT, () => {
     console.log(`♠ Poker entre potes lancé sur http://localhost:${PORT}`);
   });
+  const shutdown = () => {
+    const n = save();
+    if (n) console.log(`💾 ${n} table(s) sauvegardée(s)`);
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 module.exports = { createServer };
